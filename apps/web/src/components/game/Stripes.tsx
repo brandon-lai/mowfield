@@ -113,7 +113,7 @@ export function StripesEnd({
           <DialogTitle className="display-caps text-2xl">{early ? "Your lawn" : "Time’s up"}</DialogTitle>
           <DialogDescription>{empty ? "Hardly a stripe on it. Mow again?" : "Here’s your lawn. Post it to the gallery or keep it."}</DialogDescription>
         </DialogHeader>
-        <DrawingCanvas drawing={drawing} dark={dark} label={`Stripe drawing by ${name || "you"}`} className="aspect-[72/50] w-full" />
+        <DrawingCanvas drawing={drawing} dark={dark} label={`Stripe drawing by ${name || "you"}`} className={drawing.h > drawing.w ? "mx-auto aspect-[50/72] h-[min(50dvh,26rem)]" : "aspect-[72/50] w-full"} />
         {post.state === "done" ? (
           <div className="grid gap-2 rounded-xl bg-muted p-3">
             <p className="font-bold">Posted. It shows under New now, and in Featured after 15 minutes.</p>

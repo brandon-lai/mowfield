@@ -26,7 +26,9 @@ const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 function isTyping(e: Event) {
   const t = e.target as HTMLElement | null;
-  return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+  if (!t || !(t instanceof Element)) return false;
+  // Keys inside an open menu or dialog move through it; they never steer.
+  return t.tagName === "INPUT" || t.tagName === "TEXTAREA" || (t as HTMLElement).isContentEditable || !!t.closest('[role="menu"], [role="dialog"], [role="listbox"]');
 }
 
 /**

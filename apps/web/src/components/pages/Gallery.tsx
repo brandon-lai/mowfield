@@ -138,7 +138,7 @@ function Tile({ item, dark, onReport }: { item: GalleryItem; dark: boolean; onRe
   const [ref, d] = useItemDrawing(item);
   return (
     <li className="card-float grid gap-2 p-2">
-      <div ref={ref} className="aspect-[72/50]">
+      <div ref={ref} className={item.h > item.w ? "aspect-[50/72]" : "aspect-[72/50]"}>
         <a href={`/g/${item.id}`} aria-label={`Open the stripe drawing by ${item.name}`} onClick={(e) => (e.preventDefault(), navigate(`/g/${item.id}`))} className="block size-full rounded-[calc(var(--radius-card)-0.5rem)]">
           {d ? <DrawingCanvas drawing={d} dark={dark} label={`Stripe drawing by ${item.name}`} className="size-full" /> : <span className="block size-full rounded-[inherit] bg-muted" />}
         </a>
@@ -248,7 +248,7 @@ export function GalleryPage({ dark }: { dark: boolean }) {
       )}
       {load.state === "ready" && load.items.length > 0 && (
         <>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-4">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] items-start gap-4">
             {load.items.map((it) => (
               <Tile key={it.id} item={it} dark={dark} onReport={() => setReporting(it)} />
             ))}

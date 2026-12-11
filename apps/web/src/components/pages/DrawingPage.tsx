@@ -88,7 +88,10 @@ export function DrawingPage({ id, dark }: { id: string; dark: boolean }) {
               </Button>
             </div>
           </div>
-          <div ref={ref} className="mx-auto aspect-[72/50] w-full max-w-4xl">
+          <div
+            ref={ref}
+            className={d && d.h > d.w ? "mx-auto aspect-[50/72] w-full max-w-[min(100%,calc(70dvh*50/72))]" : "mx-auto aspect-[72/50] w-full max-w-4xl"}
+          >
             {d ? (
               <DrawingCanvas drawing={d} dark={dark} label={`Stripe drawing by ${item.name}`} className="size-full" />
             ) : (

@@ -69,7 +69,7 @@ export function StartPanel({
             maxLength={NAME_MAX}
             autoComplete="nickname"
             spellCheck={false}
-            placeholder="Clover Reel"
+            placeholder="e.g. Clover Reel"
             aria-describedby="name-hint"
             onChange={(e) => setName(e.target.value)}
             className="bg-background text-lg"
