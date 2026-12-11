@@ -9,6 +9,7 @@ import { badgeUrl } from "./art";
 import { Gauge } from "./Gauge";
 import { Minimap } from "./Minimap";
 import { StarIcon } from "./HandIcons";
+import { StripesCard } from "./Stripes";
 
 /** Re-Seed stars after a name: one star, and the count from two. */
 function Stars({ n, className }: { n: number; className?: string }) {
@@ -121,11 +122,14 @@ export function Hud({
   emotes,
   onEmote,
   onCloseEmotes,
+  stripes,
 }: {
   hud: HudState;
   emotes: { x: number; y: number } | null;
   onEmote: (n: number) => void;
   onCloseEmotes: () => void;
+  /** A Stripes round: the clock and Finish take the mower card's place, and the race UI goes. */
+  stripes?: { left: number; onFinish: () => void };
 }) {
   const t = tierDef(hud.tier);
   const next = hud.tier < MAX_TIER ? tierDef(hud.tier + 1) : null;
@@ -147,14 +151,14 @@ export function Hud({
 
   return (
     <>
-      <div className="pointer-events-none absolute top-[4.75rem] right-3 grid justify-items-end gap-2 sm:right-4">
+      {!stripes && <div className="pointer-events-none absolute top-[4.75rem] right-3 grid justify-items-end gap-2 sm:right-4">
         <Leaderboard hud={hud} />
         {hud.rank > 0 && (
           <p className="card-float px-3 py-1.5 text-sm font-bold md:hidden">
             #{hud.rank} of {hud.total}
           </p>
         )}
-      </div>
+      </div>}
 
       {hud.mowedBy && (
         <div role="status" className="pointer-events-none absolute inset-x-0 top-20 flex justify-center px-3">
@@ -167,13 +171,13 @@ export function Hud({
       {evo && !hud.mowedBy && !hud.reseeded && <EvolutionCard tier={evo} />}
       {coach && !evo && !hud.mowedBy && !hud.reseeded && (
         <p className="card-float pointer-events-none absolute inset-x-3 bottom-36 mx-auto w-fit max-w-[22rem] px-3 py-2 text-center text-sm">
-          Drag on the left to steer. Tap the right side to burst{hud.burstLocked ? " (from Tier 4)" : ""}.
+          {stripes ? "Drag on the left to steer." : <>Drag on the left to steer. Tap the right side to burst{hud.burstLocked ? " (from Tier 4)" : ""}.</>}
         </p>
       )}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3 sm:p-4">
         <div className="hidden w-56 lg:block" aria-hidden={touch}>
-          {!touch && (
+          {!touch && !stripes && (
             <ul className="card-float grid w-fit gap-1.5 px-3 py-2.5 text-sm whitespace-nowrap">
               <li>
                 <Kbd>Space</Kbd> burst{hud.burstLocked && <span className="text-muted-foreground"> · from Tier 4</span>}
@@ -184,6 +188,9 @@ export function Hud({
           )}
         </div>
 
+        {stripes ? (
+          <StripesCard left={stripes.left} onFinish={stripes.onFinish} />
+        ) : (
         <section aria-label="Your mower" className="card-float pointer-events-auto flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-3 sm:max-w-[30rem] sm:flex-none sm:p-3">
           <img src={badgeUrl(hud.tier, 56)} width={56} height={56} alt="" className="hidden shrink-0 sm:block" />
           <div className="grid min-w-0 flex-1 gap-1">
@@ -201,8 +208,9 @@ export function Hud({
           </div>
           <Gauge value={hud.progress} label={next ? `Progress to ${next.name}` : "Top tier"} size={touch ? 72 : 88} />
         </section>
+        )}
 
-        <div className="pointer-events-auto grid justify-items-center gap-1">
+        <div className={cn("pointer-events-auto grid justify-items-center gap-1", stripes && "invisible")} aria-hidden={!!stripes}>
           <Minimap x={hud.x} y={hud.y} ring={hud.ring} size={touch ? 84 : 112} />
           <p className="display-caps text-sm text-foreground/80">{ringName(hud.ring)}</p>
         </div>

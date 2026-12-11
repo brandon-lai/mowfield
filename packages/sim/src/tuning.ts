@@ -8,6 +8,12 @@ export const T = {
 
   START_MASS: 20,
   /**
+   * Stripes mode's drawing mower: a Tier 3 gas push mower (deck 2) that never
+   * grows. A Tier 1 reel (deck 1, ~1.7 tiles/s) mows about a tenth of the
+   * 72x44 lawn in a round; this one about half, with lines fine enough to draw.
+   */
+  STRIPES_MASS: 120,
+  /**
    * TUNING: one global multiplier on grass mass. The PRD's per-tile masses and
    * tier unlocks are kept as written (ratios and the visible ladder), but with
    * them as-is a scripted average player reached Tier 5 in ~40 s, far inside the

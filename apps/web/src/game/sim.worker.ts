@@ -5,7 +5,7 @@ import { Host, type Mode } from "@mowfield/sim";
 // the same Host class the game server runs; the page talks to it in the same
 // binary protocol it would use over a WebSocket.
 
-type Start = { t: "start"; seed: number; mode: Mode; bounds?: { w: number; h: number } | null; botMin?: number; maxBotTier?: number; demo?: boolean; warm?: number };
+type Start = { t: "start"; seed: number; mode: Mode; bounds?: { w: number; h: number } | null; botMin?: number; maxBotTier?: number; startMass?: number; demo?: boolean; warm?: number };
 type Msg = Start | { t: "msg"; data: ArrayBuffer } | { t: "stop" } | { t: "pause"; paused: boolean } | { t: "health" } | { t: "debug"; mass?: number; x?: number; y?: number };
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -87,6 +87,7 @@ scope.onmessage = (e: MessageEvent<Msg>) => {
       bounds: m.bounds ?? null,
       botMin: m.botMin,
       maxBotTier: m.maxBotTier,
+      startMass: m.startMass,
       // Solo stars never leave this browser, so the token is the plain count.
       verifyToken: (tok) => (/^solo\.\d{1,2}$/.test(tok) ? Number(tok.slice(5)) : 0),
       signToken: (stars) => `solo.${Math.min(99, stars)}`,

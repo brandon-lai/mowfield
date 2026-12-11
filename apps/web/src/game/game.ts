@@ -54,6 +54,8 @@ export interface Hud {
   /** For a few seconds after a Re-Seed: the new layer's name and my star count. */
   reseeded: { stars: number; layer: string } | null;
   rtt: number;
+  /** Seconds of simulation since this field started (the Stripes round clock). */
+  simTime: number;
 }
 
 export interface GameHooks {
@@ -506,7 +508,8 @@ export class Game {
       reduced: this.prefs.reduced,
       bounds: this.mirror.bounds,
       page: this.prefs.page,
-      regrow: this.phase === "start" ? 6 : 1,
+      // The start-screen demo keeps its stripes longer; a Stripes round never regrows (8 x clover's 30 s > its 180 s).
+      regrow: this.phase === "start" ? 6 : this.mirror.mode === "stripes" ? 8 : 1,
       layer,
       orbit: this.mirror.bounds ? 0 : Math.min(1, Math.max(0, (Math.hypot(cam.cx, cam.cy) - RING_RADII[5]) / 2500)),
     });
@@ -600,6 +603,7 @@ export class Game {
       stars: mine?.stars ?? 0,
       reseeded: nowMs - this.reseededAt < 5500 ? { stars: this.reseedStars, layer: LAYERS[layerOf(this.reseedStars)] } : null,
       rtt: M.rtt,
+      simTime: M.serverNow,
     });
   }
 

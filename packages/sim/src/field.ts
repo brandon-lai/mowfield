@@ -250,12 +250,15 @@ export interface FieldOptions {
   bounds?: { w: number; h: number } | null;
   bots?: boolean;
   botMin?: number;
+  /** Players join at this mass instead of START_MASS (the Stripes drawing mower). */
+  startMass?: number;
 }
 
 let pileSeq = 1;
 
 export class Field {
   seed: number;
+  startMass: number;
   mode: Mode;
   bounds: { w: number; h: number } | null;
   tick = 0;
@@ -279,6 +282,7 @@ export class Field {
     this.bounds = o.bounds ?? null;
     this.seed = (this.bounds ? o.seed | PLAIN_SEED : o.seed & ~PLAIN_SEED) >>> 0;
     this.mode = o.mode;
+    this.startMass = o.startMass ?? T.START_MASS;
     this.rand = mulberry32(o.seed ^ 0x5eed);
   }
 
@@ -331,10 +335,10 @@ export class Field {
       heading: this.rand() * TAU - Math.PI,
       angVel: 0,
       speed: 0,
-      mass: T.START_MASS,
-      tier: 1,
-      bestTier: 1,
-      lifeTier: 1,
+      mass: this.startMass,
+      tier: tierForMass(this.startMass),
+      bestTier: tierForMass(this.startMass),
+      lifeTier: tierForMass(this.startMass),
       input: { angle: 0, throttle: 0, burst: false, eject: false, emote: 0 },
       shieldUntil: this.now + T.SHIELD_TIME,
       burstUntil: 0,
@@ -489,8 +493,11 @@ export class Field {
     m.heading = wrapAngle(m.heading + m.angVel * dt);
 
     // Actions.
-    if (inp.burst && this.now >= m.nextAction) this.burst(m);
-    if (inp.eject && this.now >= m.nextAction) this.eject(m);
+    // Stripes is a drawing with a mower that never grows: nothing to spend mass on.
+    if (this.mode !== "stripes") {
+      if (inp.burst && this.now >= m.nextAction) this.burst(m);
+      if (inp.eject && this.now >= m.nextAction) this.eject(m);
+    }
     if (inp.emote) {
       m.emote = inp.emote;
       m.emoteAt = this.now;

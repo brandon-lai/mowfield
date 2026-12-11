@@ -39,6 +39,7 @@ export interface HostOptions {
   bounds?: { w: number; h: number } | null;
   botMin?: number;
   maxBotTier?: number;
+  startMass?: number;
   send: (cid: number, data: Uint8Array) => void;
   /** Verify a Re-Seed star token; returns the star count or 0. */
   verifyToken?: (token: string) => number;
@@ -77,7 +78,7 @@ export class Host {
   maxBotTier: number;
 
   constructor(public o: HostOptions) {
-    this.field = new Field({ seed: o.seed, mode: o.mode, bounds: o.bounds ?? null });
+    this.field = new Field({ seed: o.seed, mode: o.mode, bounds: o.bounds ?? null, startMass: o.startMass });
     this.bots = new Bots(this.field, o.seed ^ 0xb0b);
     this.botMin = o.botMin ?? (o.mode === "stripes" ? 0 : (T.BOT_MIN_FIELD as number));
     this.maxBotTier = o.maxBotTier ?? 8;

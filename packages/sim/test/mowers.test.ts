@@ -61,16 +61,20 @@ describe("mowers vs mowers", () => {
   });
 
   it("burst costs 5% of mass for a 1 s dash, from Tier 4", () => {
-    const f = new Field({ seed: SEED, mode: "stripes", bounds: { w: 200, h: 60 } });
+    // A bounded lawn in Classic (Stripes has no burst: its mower never grows).
+    const f = new Field({ seed: SEED, mode: "classic", bounds: { w: 200, h: 60 } });
     const m3 = put(f, 3, -80, -10, 0, { mass: 200 });
     const m4 = put(f, 4, -80, 10, 0, { mass: 400 });
     m3.input.throttle = m4.input.throttle = 1;
     run(f, 1);
     const v4 = m4.speed;
+    // Classic keeps growing while it mows, so compare against this tick's mass.
+    const [b3, b4] = [m3.mass, m4.mass];
     m3.input.burst = m4.input.burst = true;
     f.step();
-    expect(m3.mass).toBe(200); // locked below Tier 4
-    expect(m4.mass).toBeCloseTo(400 * 0.95);
+    expect(m3.mass).toBeGreaterThanOrEqual(b3); // locked below Tier 4
+    expect(m4.mass).toBeCloseTo(b4 * 0.95, 0);
+    expect(m4.mass).toBeLessThan(b4 * 0.955);
     run(f, 0.5);
     expect(m4.speed / v4).toBeGreaterThan(T.BURST_SPEED * 0.9);
     run(f, 1.5);

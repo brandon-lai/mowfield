@@ -1,17 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { cleanName, type Mode } from "@mowfield/sim";
+import { STRIPES_LAWN, STRIPES_ROUND_S, T, captureDrawing, cleanName, type Drawing, type Mode } from "@mowfield/sim";
 import { Game, type Hud as HudState } from "@/game/game";
 import { LocalTransport, SocketTransport } from "@/game/transport";
 import { webgl2Available } from "@/game/lawn";
 import { sound } from "@/game/audio";
 import { applyTheme, usePrefs, useReducedMotion } from "@/lib/prefs";
-import { matchField, partyFromUrl, partyLink, partyMode, partyWithFromUrl, socketUrl } from "@/lib/server";
+import { matchField, partyFromUrl, partyLink, partyMode, partyWithFromUrl, serverUp, socketUrl } from "@/lib/server";
 import { metrics } from "@/lib/metrics";
 import { StartPanel } from "./StartPanel";
 import { Hud } from "./Hud";
 import { TopBar } from "./TopBar";
 import { NoWebGL } from "./NoWebGL";
+import { StripesEnd } from "./Stripes";
 
 const PAGE = { light: [0.953, 0.941, 0.894], dark: [0.059, 0.086, 0.059] } as const;
 
@@ -69,6 +70,9 @@ export function GameView() {
   const [connecting, setConnecting] = useState(false);
   /** The online field we're on, so a dropped socket can rejoin it instead of ending the game. */
   const onlineRef = useRef<{ field: string; name: string; mode: Mode; tries: number } | null>(null);
+  /** A Stripes round: the sim time it started, the name it's signed with, and the finished drawing. */
+  const round = useRef<{ start: number | null; name: string } | null>(null);
+  const [drawing, setDrawing] = useState<{ d: Drawing; name: string; online: boolean; early: boolean; left: number } | null>(null);
 
   useLayoutEffect(() => {
     if (!gl) return;
@@ -175,7 +179,9 @@ export function GameView() {
       const devSeed = import.meta.env.DEV ? (window as { __SEED?: number }).__SEED : undefined;
       const seed = devSeed ?? (Math.random() * 2 ** 31) | 0;
       const stripes = mode === "stripes";
-      g.connect(new LocalTransport({ seed, mode, bounds: stripes ? { w: 72, h: 44 } : null, botMin: stripes ? 0 : 30 }), "play", name, mode);
+      g.connect(new LocalTransport({ seed, mode, bounds: stripes ? { ...STRIPES_LAWN } : null, botMin: stripes ? 0 : 30, startMass: stripes ? (T.STRIPES_MASS as number) : undefined }), "play", name, mode);
+      round.current = stripes ? { start: null, name } : null;
+      setDrawing(null);
     };
     let joined: string | null = null;
     if (mode === "stripes") solo();
@@ -218,9 +224,33 @@ export function GameView() {
     metrics.share();
   };
 
+  const finishRound = () => {
+    const g = game.current;
+    const r = round.current;
+    if (!g || !r || drawing) return;
+    round.current = null;
+    g.local?.pause(true);
+    g.input.enabled = false;
+    const d = captureDrawing(g.mirror.tiles, STRIPES_LAWN.w, STRIPES_LAWN.h, g.mirror.serverNow);
+    setDrawing({ d, name: r.name, online: true, early: (stripesLeft ?? 0) > 1, left: Math.max(0, stripesLeft ?? 0) });
+    void serverUp().then((up) => !up && setDrawing((x) => x && x.d === d ? { ...x, online: false } : x));
+  };
+
+  // The round clock runs on simulation time, so a hidden tab (which pauses the sim) doesn't eat it.
+  let stripesLeft: number | null = null;
+  if (round.current && hud && hud.mode === "stripes" && hud.phase === "play") {
+    if (round.current.start === null) round.current.start = hud.simTime;
+    stripesLeft = STRIPES_ROUND_S - (hud.simTime - round.current.start);
+  }
+  useEffect(() => {
+    if (stripesLeft !== null && stripesLeft <= 0) finishRound();
+  });
+
   const leave = () => {
     const g = game.current;
     if (!g) return;
+    round.current = null;
+    setDrawing(null);
     onlineRef.current = null;
     g.leave();
     metrics.end();
@@ -272,8 +302,21 @@ export function GameView() {
               setEmotes(null);
             }}
             onCloseEmotes={() => setEmotes(null)}
+            stripes={stripesLeft !== null || drawing ? { left: drawing ? drawing.left : (stripesLeft ?? 0), onFinish: finishRound } : undefined}
           />
         )
+      )}
+      {drawing && (
+        <StripesEnd
+          key={drawing.d.grid.length + drawing.name}
+          drawing={drawing.d}
+          name={drawing.name}
+          dark={prefs.theme === "dark"}
+          online={drawing.online}
+          early={drawing.early}
+          onAgain={() => void mow(prefs.name ?? "", "stripes")}
+          onLeave={leave}
+        />
       )}
     </div>
   );

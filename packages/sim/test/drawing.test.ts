@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Field } from "../src/field";
 import { captureDrawing, mowedCount, renderDrawing, STRIPES_LAWN, toneOf } from "../src/drawing";
 import { run, put } from "./helpers";
+import { T } from "../src/tuning";
 
 function mowLanes() {
   const { w, h } = STRIPES_LAWN;
@@ -75,5 +76,34 @@ describe("stripe drawings", () => {
     expect(lighter).toBe(pairs);
     // Cheap enough to run per og:image request on a Worker (budgeted well under its CPU cap on a laptop).
     expect(ms).toBeLessThan(120);
+  });
+
+  it("the Stripes drawing mower is a Tier 3 that can mow roughly half the lawn in one round", () => {
+    const { w, h } = STRIPES_LAWN;
+    const f = new Field({ seed: 7, mode: "stripes", bounds: { w, h }, startMass: T.STRIPES_MASS as number });
+    const m = f.spawn("p");
+    expect(m.tier).toBe(3);
+    // A tidy player: lanes two tiles apart, back and forth, top to bottom.
+    const pts: [number, number][] = [];
+    for (let k = 0; k * 2 < h - 2; k++) {
+      const y = -h / 2 + 2 + k * 2;
+      const [a, b] = k % 2 ? [w / 2 - 3, -w / 2 + 3] : [-w / 2 + 3, w / 2 - 3];
+      pts.push([a, y], [b, y]);
+    }
+    let i = 0;
+    m.input.throttle = 1;
+    run(f, 180, () => {
+      const [x, y] = pts[i % pts.length];
+      if (Math.hypot(x - m.x, y - m.y) < 1.5) i++;
+      m.input.angle = Math.atan2(y - m.y, x - m.x);
+    });
+    expect(m.mass).toBe(T.STRIPES_MASS);
+    // No burst or eject to spend it on, either.
+    m.input.burst = m.input.eject = true;
+    run(f, 1);
+    expect(m.mass).toBe(T.STRIPES_MASS);
+    const share = mowedCount(captureDrawing(f.tiles, w, h, f.now)) / (w * h);
+    expect(share).toBeGreaterThan(0.35);
+    expect(share).toBeLessThan(0.9);
   });
 });

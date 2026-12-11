@@ -14,6 +14,7 @@ export interface LocalOptions {
   bounds?: { w: number; h: number } | null;
   botMin?: number;
   maxBotTier?: number;
+  startMass?: number;
   /** Start-screen lawn: an autopilot mows lanes and the client's input is ignored. */
   demo?: boolean;
   /** Seconds of simulation to run before the first snapshot, so the demo lawn already shows stripes. */

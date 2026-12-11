@@ -40,7 +40,7 @@ describe("each tier's 'what changes'", () => {
 
   it("T4 Self-propelled: unlocks throttle burst", () => {
     for (const [t, mass, ok] of [[3, 250, false], [4, 400, true]] as const) {
-      const f = flat();
+      const f = new Field({ seed: SEED, mode: "classic", bounds: { w: 400, h: 400 } });
       const m = put(f, t, 0, 0, 0, { mass });
       m.input.burst = true;
       f.step();
