@@ -19,6 +19,9 @@ const PAGE = { light: [0.953, 0.941, 0.894], dark: [0.059, 0.086, 0.059] } as co
 export const DEMO = { w: 28, h: 17, warm: 70 };
 /** Phones in portrait get a squarer demo lawn, so it fills the space above the start card. */
 const DEMO_PHONE = { w: 17, h: 19 };
+/** Rejoin tries after a dropped socket, and the wait before each. */
+const RECONNECT_TRIES = 3;
+const RECONNECT_MS = [400, 1500, 4000];
 
 /** Resolves once the socket is open; rejects if it closes first or takes too long. */
 function opened(t: SocketTransport, ms: number) {
@@ -64,6 +67,8 @@ export function GameView() {
   const [partyWith] = useState(partyWithFromUrl);
   const [field, setField] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  /** The online field we're on, so a dropped socket can rejoin it instead of ending the game. */
+  const onlineRef = useRef<{ field: string; name: string; mode: Mode; tries: number } | null>(null);
 
   useLayoutEffect(() => {
     if (!gl) return;
@@ -77,8 +82,34 @@ export function GameView() {
         emoteMenu: (open, x, y) => setEmotes(open ? { x: x ?? 0, y: y ?? 0 } : null),
         lockedBurst: () => toast("Throttle burst unlocks at Tier 4.", { id: "burst" }),
         fatal: (why) => {
+          const on = g.online ? onlineRef.current : null;
+          if (on && on.tries < RECONNECT_TRIES) {
+            // A dropped socket (a network blip, a Cloudflare restart) rejoins the same field.
+            on.tries++;
+            g.input.enabled = false;
+            toast("Connection dropped. Rejoining your field…", { id: "rejoin" });
+            setTimeout(() => {
+              if (onlineRef.current !== on || game.current !== g) return;
+              const t = new SocketTransport(socketUrl(on.field));
+              opened(t, 6000).then(
+                () => {
+                  if (onlineRef.current !== on || game.current !== g) return t.close();
+                  g.connect(t, "play", on.name, on.mode);
+                  void waitForId(g).then((id) => {
+                    if (game.current !== g || !g.online) return;
+                    on.tries = 0;
+                    setUrlParty(on.field, id);
+                    toast("Back on your field. The dropped connection restarts you at Tier 1.", { id: "rejoin" });
+                  });
+                },
+                () => g.hooks.fatal("closed"),
+              );
+            }, RECONNECT_MS[on.tries - 1]);
+            return;
+          }
+          onlineRef.current = null;
           metrics.end();
-          if (g.online) toast.error("Lost the connection to the field. Back to the start.");
+          if (on || g.online) toast.error("Lost the connection to the field. Back to the start.", { id: "rejoin" });
           else toast.error(`The field stopped (${why}). Back to the start.`);
           g.leave();
           setField(null);
@@ -89,6 +120,7 @@ export function GameView() {
         notice: (n) => {
           if (n !== "full") return;
           toast("That field filled up just as you joined. Press Mow to try another.");
+          onlineRef.current = null;
           g.leave();
           setField(null);
           setUrlParty(null);
@@ -154,6 +186,7 @@ export function GameView() {
         await opened(t, 6000);
         g.connect(t, "play", name, mode, "", want && !m.partyFull ? partyWith : 0);
         joined = m.field;
+        onlineRef.current = { field: m.field, name, mode, tries: 0 };
       } catch {
         toast("Online fields are unavailable right now, so you’re mowing solo with bots.", { id: "offline" });
         solo();
@@ -185,6 +218,7 @@ export function GameView() {
   const leave = () => {
     const g = game.current;
     if (!g) return;
+    onlineRef.current = null;
     g.leave();
     metrics.end();
     setField(null);

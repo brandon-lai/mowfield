@@ -23,11 +23,27 @@ interface Stat {
   bytes: number;
   turns: number[];
   rtt: number[];
-  closed: string | null;
+  closed: string[];
+  rejoins: number;
   joinedAt: number;
 }
 
+/** One client for SECS seconds. A dropped socket is logged and rejoined, the way the web client does. */
 async function client(i: number, stat: Stat) {
+  const end = performance.now() + SECS * 1000;
+  let M = new ClientMirror();
+  while (performance.now() < end - 1000) {
+    try {
+      M = await session(i, stat, end);
+    } catch (e) {
+      stat.closed.push(`${Math.round(performance.now() / 1000)}s connect ${(e as Error).message}`);
+    }
+    if (performance.now() < end - 1000) await new Promise((r) => setTimeout(r, 1000));
+  }
+  return M;
+}
+
+async function session(i: number, stat: Stat, end: number) {
   const anon = `load${i.toString(36).padStart(4, "0")}${Math.random().toString(36).slice(2, 8)}`;
   const ws = new WebSocket(`${wsBase}/ws?field=${field}&p=${anon}`);
   ws.binaryType = "arraybuffer";
@@ -64,11 +80,15 @@ async function client(i: number, stat: Stat) {
     ws.onerror = () => rej(new Error("ws error"));
   });
   let ending = false;
+  let dropped: () => void = () => {};
+  const drop = new Promise<void>((r) => (dropped = r));
   ws.onclose = (e) => {
-    if (!ending) stat.closed = e.reason || String(e.code);
+    if (!ending) stat.closed.push(`${Math.round(performance.now() / 1000)}s ${e.reason || e.code}`);
+    dropped();
   };
   ws.send(encodeJoin(`Load ${i}`, 0, 1.6, ""));
-  stat.joinedAt = performance.now();
+  if (stat.joinedAt) stat.rejoins++;
+  else stat.joinedAt = performance.now();
   const iv = setInterval(() => {
     const now = performance.now();
     if (ws.readyState !== WebSocket.OPEN) return;
@@ -88,7 +108,7 @@ async function client(i: number, stat: Stat) {
   }, 100);
   const ping = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send(encodePing(performance.now())), 2000);
   M["clock"] = () => performance.now();
-  await new Promise((r) => setTimeout(r, SECS * 1000));
+  await Promise.race([drop, new Promise((r) => setTimeout(r, Math.max(0, end - performance.now())))]);
   clearInterval(iv);
   clearInterval(ping);
   ending = true;
@@ -102,7 +122,7 @@ async function main() {
     field = ((await r.json()) as { field: string }).field;
   } else await fetch(`${base}/api/match?mode=classic&field=${field}`);
   console.error(`field ${field}: ${N} clients for ${SECS}s`);
-  const stats: Stat[] = Array.from({ length: N }, () => ({ gaps: [], bytes: 0, turns: [], rtt: [], closed: null, joinedAt: 0 }));
+  const stats: Stat[] = Array.from({ length: N }, () => ({ gaps: [], bytes: 0, turns: [], rtt: [], closed: [], rejoins: 0, joinedAt: 0 }));
   const healths: unknown[] = [];
   const hv = setInterval(async () => {
     try {
@@ -127,7 +147,8 @@ async function main() {
         field,
         clients: N,
         seconds: Math.round(secs),
-        closedEarly: stats.filter((s) => s.closed).map((s) => s.closed),
+        closedEarly: stats.flatMap((s) => s.closed),
+        rejoins: stats.reduce((n, s) => n + s.rejoins, 0),
         snapshotGapMs: { p50: q(gaps, 0.5), p95: q(gaps, 0.95), p99: q(gaps, 0.99), max: q(gaps, 1), n: gaps.length },
         bytesPerSecPerClient: { p50: q(bps, 0.5), max: q(bps, 1) },
         rttMs: { p50: q(rtt, 0.5), p95: q(rtt, 0.95), max: q(rtt, 1) },

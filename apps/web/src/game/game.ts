@@ -141,7 +141,7 @@ export class Game {
     private lawnCanvas: HTMLCanvasElement,
     private actorCanvas: HTMLCanvasElement,
     private root: HTMLElement,
-    private hooks: GameHooks,
+    readonly hooks: GameHooks,
     public prefs: Prefs,
   ) {
     this.input = new Input(root, (b) => this.transport?.send(b), {
