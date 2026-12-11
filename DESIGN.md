@@ -88,8 +88,18 @@ Mowfield is a calm .io game: you mow an endless lawn, grow from a push reel mowe
 | Surface | Mode | What that means here |
 | --- | --- | --- |
 | Start screen and play (`/`, `/p/<party>`) | Experience | The lawn fills the screen. The UI is a few cream cards at the edges. Nothing flashes. |
+| Stripes round (`/`, mode Stripes) | Experience | The fixed lawn floats on the page with its fuzzy edge; a timer chip and the mower card are the only UI. The end dialog is the one Operate moment. |
 | Stripe gallery (`/gallery`) | Operate | A plain grid of drawings rendered from their tile grids, with report and share. |
+| One drawing (`/g/<id>`) | Operate, art first | The drawing floats on the page at up to 896 px wide, with no card around it, like the start lawn. Title, share, download and report sit above it. |
 | Daily boards (`/boards`) | Operate | Tables, tabular numbers, today's date, a refresh time. |
+
+### The Operate pages share one shell
+
+Gallery, a drawing and the boards use `PageShell`: the stitched logo label (compact under 480 px), Gallery and Boards links with `aria-current` and 44 px targets, the theme button, and a primary Mow button back to the lawn. There's no lawn behind them: these are pages you scan, so they sit on the plain cream page, and the drawings themselves are the colour. A drawing is never boxed twice: thumbnails sit straight on their cream card with their own fuzzy lawn edge (no outline, since the edge is the frame), and the large drawing has no card at all. Drawings render in daylight colours on both themes, so a picture looks the same to everyone.
+
+### Re-Seed layers
+
+Each layer is a grade of the same painterly lawn, not a new art set: Golf course is cool emerald and short with raked sand bunkers, Palace garden a deep blue-leaning green with roses and gravel walks, Moss garden a very short velvet moss with raked gravel, Prairie a long dry gold-green with wild blues and golds. The rings' own grasses (wheat, giant grass, moon moss) keep their colours, so the ring still tells you where you are. The pull-back is the one authored moment of the endless loop (1.8 s); under reduced motion it's a 1.2 s cross-fade.
 
 ## Scene sentence
 

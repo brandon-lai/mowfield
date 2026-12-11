@@ -99,6 +99,39 @@ Two mowers on one field never share a name: bots re-roll a clashing name, and a 
 
 This answers the PRD's open question. The start screen opens on Zen ("Nobody can mow you. Just mow."), with Classic one tap away. The PRD's first success metric is whether "people stay because mowing feels good"; Zen protects that for the first session, and Classic is right there for anyone who wants stakes.
 
+## Endless and sharing (Phase 4)
+
+### Re-Seed: a new layer is a new look, on the same field
+
+Reaching Tier 20 starts Re-Seed at once: +1 star, +5% growth per star (capped at +50%, `T.RESEED_BONUS` and `T.RESEED_CAP`), and a restart at Tier 1 on fresh Backyard grass, with the usual spawn shield and tailwind.
+
+- **The pull-back.** The camera pulls back for 1.8 s until the lawn you were mowing is a small ball sitting on a much bigger lawn, then settles on the new one. Under reduced motion it's a 1.2 s cross-fade. A chime plays, and a card names the new layer.
+- **Layers are a per-player look, not separate servers.** A layer is drawn from your star count (`stars % 5`): Backyard, Golf course, Palace garden, Moss garden, Prairie, then round again. Each has its own grass grade, flowers and paths (Golf has raked bunkers, Palace roses and gravel walks, Moss a deep velvet moss with raked gravel, Prairie wild blues and golds). The rules and the tiles are identical, so a starred player still shares a field and a party link with everyone else. Splitting players by layer would empty fields, and the PRD says "the rules stay the same but the world looks new".
+- **The star** shows on your name badge and the mower card. The PRD's "new mower color" is the merrow border thread: each star re-threads the border, while the body keeps its tier livery, because the livery tells other players your size class.
+- **Online**, stars are signed by the server (HMAC per count, `STAR_SECRET`) and kept in your browser; the server ignores any star count it didn't sign. Solo stars stay solo.
+
+### Stripes mode: a drawing mower on a fixed lawn
+
+- **The round:** 180 s on a 72 × 44 tile lawn with a fuzzy edge, floating on the page. Nothing regrows until time's up, so the picture holds.
+- **The mower is a Tier 3 gas push mower (`T.STRIPES_MASS = 120`) that never grows**, with no burst or eject. Measured coverage of the lawn in one round with a tidy back-and-forth script: Tier 1 10%, Tier 3 42%, Tier 4 59%. Tier 1 can't draw anything in three minutes, and Tier 4's deck is too wide for detail. `test/drawing.test.ts` checks that the mower stays Tier 3 and covers between 35% and 90% of the lawn.
+- **Solo only**, in the Web Worker: a drawing is yours, and Stripes uses no server time.
+- **At the end:** a preview, a "Signed as" name, Post to gallery, Download PNG, Mow again. Drawings always render in daylight colours, on both themes, so a gallery looks the same to everyone.
+- **Smooth edges:** the picture is rendered from its tiles with a B-spline over each tile's neighbours, so diagonal passes and circles have smooth outlines instead of stairs.
+
+### The stripe gallery, without object storage
+
+- **A drawing is its tile grid**: two bytes a tile (direction and mowed flag, age), deflate-compressed and base64-encoded, a few KB in D1. The browser renders thumbnails and the full picture from it. The Worker renders `/og/<id>.png` (600 × 315, PNG encoded in the Worker, cached an hour) and serves `/g/<id>` as the app's own page with that drawing's `og:` tags, so a pasted link unfurls with the picture. Vercel rewrites `/g/<id>` to the Worker.
+- **Featured and New tabs.** Featured, the default, shows drawings once they've been up 15 minutes (`FEATURE_DELAY_MS`), so reports land before most people see one. New shows everything at once, newest first, with a line asking people to report anything unkind.
+- **Guards:**
+  - posting is limited to 4 an hour and 20 a day per client key: sha256 of a secret salt, the UTC day and the address. The raw address is never stored, and the key changes every day;
+  - three reports from different client keys hide a drawing until an admin looks (`REPORTS_TO_HIDE`). A reporter's own copy hides at once;
+  - `POST /api/admin/gallery/<id>/hide|show`, `DELETE /api/admin/gallery/<id>` and `GET /api/admin/gallery` (reported and hidden) need the admin secret and answer 401 without it;
+  - names go through the same filter as player names: capped at 16 characters, slurs and abuse refused, with a generated mower name as the fallback.
+
+### Daily boards
+
+`/boards` shows today's highest tier and most Re-Seeds, for Classic and Zen, top 10 each. The day is UTC, and the page says when it resets. Only online play counts: the server writes the board, so a solo game can't claim a place.
+
 ## Online play: changes from the PRD's architecture
 
 The PRD's figure (page 12) has one Node or Bun game server per field on uWebSockets.js, servers in a few regions, and Redis for matchmaking and boards. No Node host is set up for this project, and signing up for one needs a card, so online play runs on Cloudflare instead:
@@ -164,6 +197,7 @@ The PRD says every number is a starting value. These are the ones changed or add
 | Obstacle radius by ring | (not given) | Rock 1.1 / 1.4 tiles, hay bale 2.2, boulder 2.0 / 2.2 | Sized so each reads at the zoom of the tiers suited to its ring. |
 | Hedge and driveway width | (not given) | 2.2 and 4 tiles | Wide enough to read as a bush and a driveway with light and shadow. |
 | Rivers (`RIVER`) | "rivers" | Frontier only; one long meander per 190 tiles, 8 tiles wide, with dry fords on about a quarter of their length | Endless rivers would wall off north–south travel; the fords keep every part of the ring reachable. Tested in `test/world.test.ts`. |
+| Stripes-mode mower (`T.STRIPES_MASS`) | (not given) | Tier 3, fixed mass, no burst or eject | Tier 1 mows only 10% of the Stripes lawn in a round; Tier 3 mows about 42%, enough for a picture with detail. |
 | Stripe bonus build | "a long straight line" | 10 body lengths to reach the cap; a turn beyond 40° resets | Long enough to feel earned, short enough to reach on a small lawn. |
 
 ## Measurements (Phase 1)
