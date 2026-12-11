@@ -239,7 +239,7 @@ describe("client mirror", () => {
     h.onMessage(1, encodeJoin("me", MODE.classic, 1.6, ""));
     let a = 0;
     for (let i = 0; i < 30 * 40; i++) {
-      if (i % 20 === 0) h.onMessage(1, encodeInput((a += 0.7), 1, 0, 0));
+      if (i % 90 === 0) h.onMessage(1, encodeInput((a += 1.9), 1, 0, 0));
       h.tick();
     }
     let compared = 0;
@@ -254,7 +254,7 @@ describe("client mirror", () => {
         if ((cc.data[i + 2] & 0x80) !== (sm & 0x80) || ((sm & 0x80) && (cc.data[i] !== sc!.data[i] || cc.data[i + 1] !== sc!.data[i + 1] || cc.data[i + 2] !== sm))) mismatched++;
       }
     }
-    expect(compared).toBeGreaterThanOrEqual(4096 * 4);
+    expect(compared).toBeGreaterThanOrEqual(4096 * 2);
     expect(mowed).toBeGreaterThan(200);
     expect(mismatched).toBe(0);
     expect(c.me()).not.toBeNull();

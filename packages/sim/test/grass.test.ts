@@ -143,3 +143,20 @@ describe("grass", () => {
     expect(cuttableBy(4)(Grass.Tall)).toBe(false);
   });
 });
+
+describe("spawn points", () => {
+  it("land on open lawn, clear of beds, paths and obstacles", async () => {
+    const { spawnPoint, obstaclesInBox, isGrass } = await import("../src/world");
+    let clear = 0;
+    for (let n = 0; n < 200; n++) {
+      const p = spawnPoint(SEED, n, 0);
+      let ok = obstaclesInBox(SEED, p.x - 9, p.y - 9, p.x + 9, p.y + 9).length === 0;
+      for (let k = 0; k < 24 && ok; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        if (!isGrass(classAt(SEED, p.x + Math.cos(a) * 8, p.y + Math.sin(a) * 8))) ok = false;
+      }
+      if (ok) clear++;
+    }
+    expect(clear).toBeGreaterThanOrEqual(196);
+  });
+});

@@ -245,6 +245,17 @@ export function ringName(k: number) {
 }
 
 /** A spawn point on open grass inside the given ring, deterministic per (seed, n). */
+/** A new mower needs this much open lawn (world units, per ring tile size) around it: no beds, paths or obstacles to drive into first. */
+const SPAWN_ROOM = 9;
+
+function clearAround(seed: number, x: number, y: number, r: number) {
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    for (const f of [0.5, 1]) if (!isGrass(classAt(seed, x + Math.cos(a) * r * f, y + Math.sin(a) * r * f))) return false;
+  }
+  return obstaclesInBox(seed, x - r, y - r, x + r, y + r).length === 0;
+}
+
 export function spawnPoint(seed: number, n: number, ring = 0): Vec {
   for (let i = 0; i < 64; i++) {
     const h = hash2(seed + 991, n, i);
@@ -254,7 +265,13 @@ export function spawnPoint(seed: number, n: number, ring = 0): Vec {
     const d = lo + (hi - lo) * Math.sqrt(u01(hash2(seed + 992, n, i)));
     const x = Math.cos(ang) * d;
     const y = Math.sin(ang) * d;
-    if (isGrass(classAt(seed, x, y)) && ringAt(x, y) === ring) return { x, y };
+    if (isGrass(classAt(seed, x, y)) && ringAt(x, y) === ring && clearAround(seed, x, y, SPAWN_ROOM * (1 << ring))) return { x, y };
+  }
+  for (let i = 0; i < 64; i++) {
+    const h = hash2(seed + 993, n, i);
+    const x = (u01(h) - 0.5) * 60;
+    const y = (u01(hash2(seed + 994, n, i)) - 0.5) * 60;
+    if (ring === 0 && isGrass(classAt(seed, x, y))) return { x, y };
   }
   return { x: 0, y: 0 };
 }
