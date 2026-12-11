@@ -97,6 +97,13 @@ export function Hud({
     return () => clearTimeout(id);
   }, [hud.evolvedTo]);
   const touch = matchMedia("(pointer: coarse)").matches;
+  // Touch players get a one-line coach for the first few seconds of each round.
+  const [coach, setCoach] = useState(touch);
+  useEffect(() => {
+    if (!touch) return;
+    const id = setTimeout(() => setCoach(false), 7000);
+    return () => clearTimeout(id);
+  }, [touch]);
 
   return (
     <>
@@ -117,6 +124,11 @@ export function Hud({
         </div>
       )}
       {evo && !hud.mowedBy && <EvolutionCard tier={evo} />}
+      {coach && !evo && !hud.mowedBy && (
+        <p className="card-float pointer-events-none absolute inset-x-3 bottom-36 mx-auto w-fit max-w-[22rem] px-3 py-2 text-center text-sm">
+          Drag on the left to steer. Tap the right side to burst{hud.burstLocked ? " (from Tier 4)" : ""}.
+        </p>
+      )}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3 sm:p-4">
         <div className="hidden w-56 lg:block" aria-hidden={touch}>
@@ -136,7 +148,7 @@ export function Hud({
           <div className="grid min-w-0 flex-1 gap-1">
             <p className="label-display truncate text-xl sm:text-2xl">{t.name}</p>
             <p className="flex items-baseline gap-2 truncate text-sm text-muted-foreground">
-              <span className="truncate">{hud.name}</span>
+              <span className="hidden truncate sm:inline">{hud.name}</span>
               <span className="text-foreground font-bold tabular-nums">{fmt(hud.mass)}</span>
               {hud.stripe > 1.01 && <span className="tabular-nums">stripe ×{hud.stripe.toFixed(2)}</span>}
             </p>
