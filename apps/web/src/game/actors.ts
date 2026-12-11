@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, PerspectiveMesh, RenderTexture, Sprite, Text, Texture } from "pixi.js";
-import { bodyWidth, deckWidth, footprint, project, TILT, MF, obstaclesInBox, threatOf, type ClientMirror, type MowerSample, type Obstacle, T } from "@mowfield/sim";
-import { artExtent, renderCar, renderMower, shadowOf } from "./art/mowers";
+import { artScale, bodyWidth, deckWidth, footprint, project, TILT, MF, obstaclesInBox, threatOf, type ClientMirror, type MowerSample, type Obstacle, T } from "@mowfield/sim";
+import { artExtent, renderCar, renderMower, shadowOf, tierColor } from "./art/mowers";
 import { renderEmote, renderObstacle, renderPile } from "./art/icons";
 
 export interface Cam {
@@ -34,9 +34,15 @@ const CORD = 0xe58a2b;
 
 const HAZARD_MIN_PX = 16;
 
+/**
+ * Texture sizes come in powers of two at or above the sprite's device pixels,
+ * so a mower is never drawn from a smaller texture than it covers (up to a
+ * 1024 px sprite: 2560 px wide at DPR 2 with the largest share of the view).
+ */
+const TEX_MAX = 1024;
 function bucket(px: number) {
   let b = 16;
-  while (b < px && b < 512) b *= 2;
+  while (b < px && b < TEX_MAX) b *= 2;
   return b;
 }
 
@@ -106,6 +112,8 @@ export class Actors {
   private fleck!: Texture;
   private tagTex!: Texture;
   dpr = 1;
+  /** Own mower: screen device px over its texture px (<= 1 means never upscaled). */
+  upscale = 0;
   ready = false;
 
   async init(canvas: HTMLCanvasElement, dpr: number) {
@@ -266,16 +274,17 @@ export class Actors {
       if (!s) continue;
       const reach = Math.max(bodyWidth(s.mass), deckWidth(s.tier));
       const ext = artExtent(s.tier);
-      const size = reach * ext * 2;
+      const size = reach * ext * 2 * artScale(s.tier);
       if (s.x + size < vx0 || s.x - size > vx1 || s.y + size < vy0 || s.y - size > vy1) {
         if (m.id !== meId) continue;
       }
       seen.add(m.id);
       const n = this.node(m.id);
       const px = size / cam.wpp;
-      const tx = this.mowerTex(s.tier, m.color, px);
+      const tx = this.mowerTex(s.tier, tierColor(s.tier), px);
       n.body.texture = tx.body;
       n.shadow.texture = tx.shadow;
+      if (m.id === meId) this.upscale = (px * this.dpr) / tx.body.width;
       n.body.width = n.body.height = size;
       n.shadow.width = n.shadow.height = size * 1.04;
       n.root.position.set(s.x, s.y);
@@ -288,7 +297,7 @@ export class Actors {
       // Evolution: the old machine fades out over the new one growing in (1.2 s, no pause).
       const evolving = (s.flags & MF.Evolving) !== 0 && s.evolveFrom > 0 && s.evolveFrom !== s.tier;
       if (evolving) {
-        const g = this.mowerTex(s.evolveFrom, m.color, px).body;
+        const g = this.mowerTex(s.evolveFrom, tierColor(s.evolveFrom), px).body;
         n.ghost.texture = g;
         n.ghost.visible = true;
         n.ghost.rotation = s.h;
@@ -336,7 +345,7 @@ export class Actors {
       s.cars.forEach((c, i) => {
         const node = n.cars[i];
         const csz = reach * 1.9;
-        const ct = this.carTex(s.tier, m.color, csz / cam.wpp);
+        const ct = this.carTex(s.tier, tierColor(s.tier), csz / cam.wpp);
         node.body.texture = ct.body;
         node.shadow.texture = ct.shadow;
         node.body.width = node.body.height = csz;

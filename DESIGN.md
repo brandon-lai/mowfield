@@ -171,6 +171,8 @@ No code was taken from anywhere; the methods are listed in CREDITS.md.
 
 Chunky, hand-drawn SVG icons with dark outlines and flat warm fills (sound, theme and menu), drawn for Mowfield in `components/game/HandIcons.tsx`. Mower art (all 20 tiers) is drawn in code in `apps/web/src/game/art/mowers.ts`.
 
+**Each tier wears its own livery.** The tier sets a mower's colours (`tierColor` in `art/mowers.ts`), not the player: a red-and-cream Robot, a blue Gas push. Your eye learns what size class is coming at you from its colour before you can read its shape, and the play sprite, the tier badge, the evolution card and the contact sheet all show the same mower. Before checkpoint C every mower in play was drawn in one cream livery, which hid that. Who's who is carried by the name label under each mower.
+
 ## Craft-floor conventions and waivers
 
 - Every colour after the token block is a token.

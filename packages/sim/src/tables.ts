@@ -122,3 +122,14 @@ export function tierForMass(mass: number): number {
 export function eraTile(era: number): number {
   return 1 << era;
 }
+
+/**
+ * Sprite scale per tier (default 1). The space-age machines' art (the beam
+ * rig, the crater ring, the planet barber) reaches well past their decks, so
+ * they are drawn smaller: each mower is about as wide as the swath it cuts
+ * (visible cross-track width ~1.15x the deck).
+ */
+export const ART_SCALE: Readonly<Record<number, number>> = { 18: 0.63, 19: 0.6, 20: 0.53 };
+export function artScale(tier: number) {
+  return ART_SCALE[tier] ?? 1;
+}

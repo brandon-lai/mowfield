@@ -1,10 +1,9 @@
-import { footprint, TILT, CHUNK, chunkKey, classAtTile, ringAt, RING_COUNT, type TileStore } from "@mowfield/sim";
+import { footprint, TILT, CHUNK, chunkKey, classAtTile, ringAt, lawnLevel, type TileStore } from "@mowfield/sim";
 import { FRAG, VERT } from "./lawn-shader";
 
 /** Texels per side of the toroidal state texture. */
 const N = 512;
 /** Aim for at most this many texels across the view, so a full refill stays cheap. */
-const MAX_ACROSS = 300;
 
 export interface LawnView {
   /** World point at the centre of the canvas. */
@@ -153,12 +152,13 @@ export class Lawn {
       d[o + 1] = 0;
       d[o + 2] = 0;
     }
-    // The tile's stroke line, if the record is still for its current cut and
-    // the texel is no coarser than the tile (the shader needs the tile centre).
+    // The tile's stroke line, if the record is still for its current cut. When
+    // the texel is coarser than the tile (Orbit-scale views) it stands for the
+    // block, and the shader stretches the line's capsule to the texel.
     const ol = o >> 1;
     this.cpuL[ol] = 0;
     this.cpuL[ol + 1] = 0;
-    if (s >= S && d[o + 2] & 0x80) {
+    if (d[o + 2] & 0x80) {
       const L = this.lines.get(chunkKey(k, cx, cy));
       if (L) {
         const j = ((ty - cy * CHUNK) * CHUNK + (tx - cx * CHUNK)) * 4;
@@ -222,18 +222,8 @@ export class Lawn {
     this.fill(x0, y0, x1, y1, false);
   }
 
-  private chooseLevel(viewW: number) {
-    let kl = this.kl;
-    const across = (l: number) => viewW / (1 << l);
-    if (kl < 0 || across(kl) > MAX_ACROSS || (kl > 0 && across(kl - 1) < MAX_ACROSS * 0.45)) {
-      kl = 0;
-      while (kl < RING_COUNT - 1 && across(kl) > MAX_ACROSS) kl++;
-    }
-    return kl;
-  }
-
   private ensureWindow(v: LawnView, viewW: number) {
-    const kl = this.chooseLevel(viewW);
+    const kl = lawnLevel(viewW, this.kl);
     const S = 1 << kl;
     const m = 6;
     // The ground in view is the tilted camera's trapezoid; cover its bounding box.

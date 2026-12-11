@@ -543,7 +543,8 @@ export class Game {
       board,
       burstLocked: tier < 4,
       mowedBy: nowMs - this.mowedAt < 3500 ? this.mowedBy : null,
-      evolvedTo: nowMs - this.evolvedAt < 2600 ? this.evolvedTo : null,
+      // The banner and the mower card read the same tier: a banner for a tier you no longer hold goes away.
+      evolvedTo: nowMs - this.evolvedAt < 2600 && this.evolvedTo === tier ? this.evolvedTo : null,
       stars: mine?.stars ?? 0,
       rtt: M.rtt,
     });

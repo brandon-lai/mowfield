@@ -163,7 +163,7 @@ Cut cutAt(vec2 p, float aaw) {
     vec2 q = p - tc;
     float al = dot(q, dir);
     float pe = dot(q, vec2(-dir.y, dir.x)) - off;
-    float hl = 0.6 * s;
+    float hl = 0.6 * max(s, S);
     float cv = smoothstep(rr + aaw, rr - aaw, length(vec2(al - clamp(al, -hl, hl), pe)));
     if (cv <= 0.0) continue;
     float age = mod(uNowQ - float(v.r | (v.g << 8u)) + 65536.0, 65536.0);

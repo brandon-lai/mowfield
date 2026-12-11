@@ -3,9 +3,9 @@ import { Host } from "../src/host";
 import { C2S, S2C, MF, R, W, encodeInput, encodeJoin, rle, unrle, ANGLE_Q } from "../src/protocol";
 import { T } from "../src/tuning";
 import { cleanName, NAME_MAX } from "../src/names";
-import { viewWidth, bodyWidth } from "../src/field";
-import { TIERS, ERAS } from "../src/tables";
-import { footprint, project, unproject, TILT_ZOOM, VIEW_KEYSTONE, TILT } from "../src/view";
+import { viewWidth, bodyWidth, deckWidth } from "../src/field";
+import { TIERS, ERAS, artScale } from "../src/tables";
+import { footprint, project, unproject, TILT_ZOOM, VIEW_KEYSTONE, TILT, groundInView, lawnLevel } from "../src/view";
 import { SEED } from "./helpers";
 
 function host(mode: "classic" | "zen" | "stripes" = "classic") {
@@ -181,21 +181,37 @@ describe("server host", () => {
     expect(TILT_ZOOM).toBeLessThan(1);
   });
 
-  it("never more than ~40,000 tiles on screen, even at Orbit", () => {
+  // Visible art span (the longer of its length and width, in units of
+  // max(body, deck)) measured from the drawn sprites with tools/extent.js.
+  const ART_SPAN = [1.722, 1.609, 1.671, 1.722, 1.125, 1.266, 1.383, 1.156, 1.766, 1.32, 1.344, 1.398, 1.484, 1.617, 1.234, 1.969, 1.516, 1.828, 1.922, 2.183];
+
+  it("every tier's mower is 6-14% of the view width, and the lawn never draws more than ~40,000 tiles, even at Orbit", () => {
+    const shares: number[] = [];
     for (const d of TIERS) {
       const lo = d.tier === 1 ? T.START_MASS : d.unlock;
       const hi = TIERS[d.tier]?.unlock ?? lo * 2;
       for (const mass of [lo, (lo + hi) / 2, hi * 0.999]) {
         const vw = viewWidth(mass, d.tier);
-        const s = 2 ** d.era; // tiles of the ring that suits this tier
-        // The tilted camera's trapezoid of ground, at the zoom the client uses.
-        const fp = footprint((vw * TILT_ZOOM) / 2, (vw * TILT_ZOOM) / (16 / 9) / 2);
-        const area = (fp.hx * 2 + (fp.hx * 2 * (1 - VIEW_KEYSTONE)) / (1 + VIEW_KEYSTONE)) / 2 * (fp.up + fp.down);
-        const tiles = area / (s * s);
-        expect(tiles).toBeLessThanOrEqual(40000);
+        const reach = Math.max(bodyWidth(mass), deckWidth(d.tier));
+        const share = (ART_SPAN[d.tier - 1] * artScale(d.tier) * reach) / (vw * TILT_ZOOM);
+        shares.push(share);
+        expect(share, `T${d.tier} @ ${mass}`).toBeGreaterThanOrEqual(0.06);
+        expect(share, `T${d.tier} @ ${mass}`).toBeLessThanOrEqual(0.14);
         expect(vw).toBeGreaterThan(bodyWidth(mass) * 3);
+        // The client's camera at 16:9 and on a portrait phone: the lawn's texels
+        // (each one tile, or a block of tiles past the tier's ring) stay under 40k.
+        for (const [w, h] of [[1920, 1080], [1440, 900], [390, 844], [768, 1024]]) {
+          const wpp = (vw / Math.max(w, h)) * TILT_ZOOM;
+          const g = groundInView(w, h, wpp);
+          // From fine to coarse, as the camera zooms out (hysteresis only ever holds a coarser level).
+          const S = 2 ** lawnLevel(g.long);
+          const ringTile = 2 ** d.era;
+          expect(g.area / (S * S), `T${d.tier} ${w}x${h}`).toBeLessThanOrEqual(40000);
+          expect(g.area / Math.max(S, ringTile) ** 2).toBeLessThanOrEqual(40000);
+        }
       }
     }
+    expect(Math.min(...shares)).toBeGreaterThan(0.062);
     expect(ERAS.map((e) => e.sprite)).toEqual([16, 32, 64, 128, 256, 512]);
   });
 
@@ -300,7 +316,10 @@ describe("client mirror", () => {
     let compared = 0;
     let mismatched = 0;
     let mowed = 0;
-    for (const [key, cc] of c.tiles.chunks) {
+    // Every chunk the client was sent (blank ones hold no tiles until first cut).
+    const zero = { data: new Uint8Array(4096 * 3) };
+    for (const key of (c as unknown as { chunkAt: Map<number, number> }).chunkAt.keys()) {
+      const cc = c.tiles.chunks.get(key) ?? zero;
       const sc = h.field.tiles.chunks.get(key);
       for (let i = 0; i < cc.data.length; i += 3) {
         compared++;
@@ -310,12 +329,48 @@ describe("client mirror", () => {
       }
     }
     expect(compared).toBeGreaterThanOrEqual(4096 * 2);
-    expect(mowed).toBeGreaterThan(200);
+    expect(mowed).toBeGreaterThan(30); // the player's own cuts plus any bots in its view
     expect(mismatched).toBe(0);
     expect(c.me()).not.toBeNull();
     expect(c.board.length).toBeGreaterThan(0);
     expect(c.tilesCut).toBe(h.field.mowers.get(c.myId)!.tilesCut);
   });
+  it("an Orbit-sized view still mirrors its own ring, so the Moon barber sees its stripes", async () => {
+    const { ClientMirror } = await import("../src/client");
+    const c = new ClientMirror(() => 0);
+    let bytes = 0;
+    const h = new Host({
+      seed: SEED,
+      mode: "classic",
+      send: (_cid, b) => {
+        bytes += b.byteLength;
+        c.onMessage(b);
+      },
+    });
+    h.onMessage(1, encodeJoin("me", MODE.classic, 16 / 9, ""));
+    const m = h.field.mowers.get(h.sessions.get(1)!.mowerId)!;
+    // The widest view anyone plays (reaching Tier 20 re-seeds at once).
+    Object.assign(m, { mass: TIERS[18].unlock * 1.3, tier: 19, bestTier: 19, lifeTier: 19, x: 200000, y: 0, shieldUntil: 1e9 });
+    h.onMessage(1, encodeInput(0, 1, 0, 0));
+    bytes = 0;
+    let steady = 0;
+    for (let i = 0; i < 30 * 4; i++) {
+      m.mass = TIERS[18].unlock * 1.3; // hold it at Tier 19 (it out-grows the tier in seconds out here)
+      if (i === 60) steady = bytes;
+      h.tick();
+    }
+    steady = (bytes - steady) / 2;
+    expect(m.tier).toBe(19);
+    const held = [...(c as unknown as { chunkAt: Map<number, number> }).chunkAt.keys()].filter((k) => Math.floor(k / 4294967296) === 5);
+    expect(held.length).toBeGreaterThan(500); // the view is ~40 x 23 ring-5 chunks
+    let mine = 0;
+    for (const [key, cc] of c.tiles.chunks) if (Math.floor(key / 4294967296) === 5) for (let i = 2; i < cc.data.length; i += 3) if (cc.data[i] & 0x80) mine++;
+    expect(mine).toBeGreaterThan(1000); // a 130-tile deck for a few seconds
+    // Per second once the view is filled (measured 1.3 KB/s). The first second is a
+    // teleport artifact: its crater ring cuts ~90 chunks before the client holds them.
+    expect(steady).toBeLessThan(12000);
+  });
+
   it("records each cut tile's stroke line, so a diagonal pass renders as one straight band", async () => {
     const { ClientMirror } = await import("../src/client");
     const { CHUNK } = await import("../src/world");

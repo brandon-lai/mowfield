@@ -22,6 +22,7 @@ export function put(f: Field, tier: number, x: number, y: number, heading = 0, e
   const m = f.spawn("t", { mass, x, y, heading, shieldUntil: 0, ...extra });
   m.tier = tier;
   m.bestTier = Math.max(m.bestTier, tier);
+  m.lifeTier = tier;
   m.heading = heading;
   m.input.angle = heading;
   m.sHeading = heading;

@@ -23,6 +23,15 @@ export const PALETTES: MowerPalette[] = [
   { body: "#e07a6b", shade: "#b45a4d", lite: "#f09d8f", trim: "#f6ecd9", edge: "#7c372d" }, // coral
 ];
 
+/**
+ * Each tier wears its own livery (the contact sheets, the badges and play all
+ * use this), so a mower's colour tells you what machine it is. Names, the
+ * threat outline and its arrow tell players apart.
+ */
+export function tierColor(tier: number) {
+  return (tier - 1) % PALETTES.length;
+}
+
 export const INK = "#2e2620";
 const METAL = "#a3a6a0";
 const METAL_D = "#6f736d";

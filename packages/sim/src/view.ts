@@ -74,3 +74,32 @@ export function footprintArea(t: Tilt = TILT) {
  * view's, so tile counts and what a mower can see stay as tuned.
  */
 export const TILT_ZOOM = 1 / Math.sqrt(footprintArea());
+
+/**
+ * The lawn draws its state at one texel per 2^level world units. Each level
+ * holds the longer side of the ground in view to at most LAWN_MAX_ACROSS
+ * texels, so a 16:9 or 16:10 screen draws under ~40,000 texels (and a texel is never
+ * finer than a base tile). Past the tier's own ring tile (Orbit-scale views,
+ * where a ring tile is under a pixel) a texel stands for a block of tiles:
+ * the stroke lines still give it smooth, true cut edges.
+ * `prev` adds hysteresis so the level doesn't flicker as the camera breathes.
+ */
+export const LAWN_MAX_ACROSS = 250;
+export const LAWN_MAX_LEVEL = 14;
+
+export function lawnLevel(longSide: number, prev = -1) {
+  const across = (l: number) => longSide / (1 << l);
+  if (prev >= 0 && across(prev) <= LAWN_MAX_ACROSS && !(prev > 0 && across(prev - 1) < LAWN_MAX_ACROSS * 0.45)) return prev;
+  let kl = 0;
+  while (kl < LAWN_MAX_LEVEL && across(kl) > LAWN_MAX_ACROSS) kl++;
+  return kl;
+}
+
+/** The ground a screen sees, in world units: its longer side and its area (the trapezoid). */
+export function groundInView(width: number, height: number, wpp: number) {
+  const fp = footprint(width / 2, height / 2);
+  const top = fp.hx * 2;
+  const bottom = (fp.hx * 2 * (1 - TILT.k)) / (1 + TILT.k);
+  const depth = fp.up + fp.down;
+  return { long: Math.max(top, depth) * wpp, area: ((top + bottom) / 2) * depth * wpp * wpp };
+}

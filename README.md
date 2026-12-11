@@ -54,7 +54,8 @@ The ladder unlocks burst at Tier 4, but the controls table gives Space to everyo
 ### Tile size, deck width and mass per tile
 
 - Tile size doubles per ring (1, 2, 4, 8, 16, 32 world units).
-- Deck widths in the ladder are in base (backyard) tiles, that is, world units. This is the only reading where size from the square root of mass, the deck table and the 40,000-tile cap all hold at once.
+- Deck widths in the ladder are in tiles of the mower's own ring: deck width in world units = table deck × 2^era. The Moon barber's 130-tile deck is 130 × 32 = 4,160 world units. (An earlier version of this README said world units; the code has always used ring tiles.)
+- At 16:9 the 40,000-tile cap allows about 267 tiles across, and a 130-ring-tile deck that is at least 6% of the view needs over 2,000. So from about Tier 14 up, the lawn draws texels coarser than one ring tile (see "The camera keeps the mower 6–14% of the view" below). Every texel still shades from real tile state, and cut edges stay smooth because each stroke is also drawn as a line.
 - **Outer tiles give mass scaled by tile edge, not area.** A ring-3 tile (8 units across) gives 8 × its table value. Flat mass per tile would make big mowers starve outward and pull them back in; area-scaled mass (64×) would explode growth. Edge-scaling keeps outer rings richer per pass, which is the outward pull the PRD wants, while growth per tier stays in a playable band.
 
 ### Mowing is broadcast as strokes
@@ -68,6 +69,27 @@ A mower's path is cut into straight strokes (segment, width, direction, time). E
 ### The camera looks down at a slight angle
 
 Brandon asked for the reference's slight bird's-eye view instead of straight down. The ground is drawn with a pitch of 0.55 rad (about 31° off vertical) and a gentle keystone (K = 0.09): rows further up the screen are a little smaller, so the lawn reads as a surface you look across. The projection lives in `packages/sim/src/view.ts`, shared by the shader, the sprites, pointer input and the server's view rectangle. `TILT_ZOOM` keeps the ground area on screen equal to the flat view, so the 40,000-tile cap still holds (tested).
+
+### The camera keeps the mower 6–14% of the view
+
+Checkpoint C showed the Orbit mowers filling the screen: the old camera (`VIEW0` 30, exponent 0.82) was capped at 266 ring tiles across, and T16–T20 decks are wider than that cap allows, so they took 19–75% of the view. The cap is gone and the camera has a knee instead:
+
+- view width = 27 × reach^0.8 up to reach 8.5 (in start-mower widths), then × (reach / 8.5)^0.995 beyond it. One curve fitted to all tiers zoomed Tier 1 in by about 40%; the knee keeps Tier 1 within 5% of what checkpoint B accepted.
+- The three widest sprites are drawn a little smaller than their deck reach (`ART_SCALE`: T18 0.63, T19 0.60, T20 0.53), because their art (header, train, crater ring) spans about twice the deck.
+- The lawn picks a texel level `k` (each texel 2^k base tiles) so it never draws more than 250 texels across or about 40,000 in all (`lawnLevel` in `packages/sim/src/view.ts`, with hysteresis so it doesn't flicker at a boundary).
+- The server sends far chunks nearest first, and a chunk with nothing mowed is sent as an empty marker (no tile bytes, at most 160 per snapshot), so an Orbit view of about 2,000 chunks streams in under 2 KB/s once settled.
+
+Tested for every tier at three masses and four screen sizes (`host.test.ts`): the mower is 6.2–11.4% of the view width, and the lawn never draws more than 40,000 texels. Measured in the browser at DPR 2, no mower texture is ever upscaled: the largest ratio of device pixels to texture pixels is 0.99 (Tier 1 at 2560×1440), and textures go up to 1,024 px.
+
+| Tier | Ring tile | Deck (ring tiles → world units) | Body width | Sprite | View width (world units → ring tiles) | Mower share |
+| --- | --- | --- | --- | --- | --- | --- |
+| 16 Mowing zeppelin | 16 | 40 → 640 | 408 | 1,260 | 11,099 → 694 | 11.4% |
+| 17 Terraformer | 16 | 60 → 960 | 577 | 1,455 | 16,615 → 1,038 | 8.8% |
+| 18 Orbital mower | 32 | 90 → 2,880 | 822 | 3,317 | 49,571 → 1,549 | 6.7% |
+| 19 Moon barber | 32 | 130 → 4,160 | 1,163 | 4,797 | 71,471 → 2,233 | 6.7% |
+| 20 Planet barber | 32 | 200 → 6,400 | 1,644 | 7,405 | 109,719 → 3,429 | 6.7% |
+
+(At 1.3 × each tier's unlock mass, view width on the ground after the tilt.) Reaching Tier 20 starts Re-Seed straight away, so Tier 19 is the widest view anyone plays in. At that scale a mower crosses about 26 px of screen in 10 s: bigger is slower, and at Orbit you see the planet turn under you rather than a fresh stripe every second.
 
 ### Names are unique per field
 

@@ -129,8 +129,17 @@ export const T = {
   ROBOT_CRUISE: 1,
   ROCK_BREAK_TIME: 120,
 
-  /** Camera: view width (world units) = VIEW0 * (reach/REACH0)^VIEW_P; reach = max(body, deck). */
-  VIEW0: 30,
-  VIEW_P: 0.82,
+  /**
+   * Camera: view width (world units) = VIEW0 * (reach/REACH0)^VIEW_P, reach =
+   * max(body, deck x 1.1). Past VIEW_KNEE the view grows as reach^VIEW_P2
+   * (about linear) so the mower holds its share of the screen: fitted so
+   * every tier, at its lowest, middle and highest mass, draws its mower at
+   * 6-14% of the view width (6.3-11.3% measured; host.test "mower is 6-14%").
+   * Was 30 / 0.82 with a 266-ring-tile cap, which left T16-T20 at 19-75%.
+   */
+  VIEW0: 27,
+  VIEW_P: 0.8,
+  VIEW_KNEE: 8.5,
+  VIEW_P2: 0.995,
   VIEW_REACH0: 1,
 } as const;

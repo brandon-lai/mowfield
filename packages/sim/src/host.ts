@@ -52,6 +52,16 @@ export interface HostOptions {
 const MARGIN = 1.2;
 const KEEP = 1.6;
 const MAX_CHUNKS_PER_SNAPSHOT = 8;
+/** Blank (all tall) chunks cost a 14-byte header, so more of them go per snapshot. */
+const MAX_BLANK_CHUNKS_PER_SNAPSHOT = 160;
+/**
+ * Chunks per ring a view may span. The mower's own ring (and coarser) must be
+ * mirrored however wide the view (Orbit spans ~2,300 ring-5 chunks), or its
+ * own stripes would not show; finer rings past 400 are below a pixel a tile
+ * and are skipped.
+ */
+const MAX_VIEW_CHUNKS_FINE = 400;
+const MAX_VIEW_CHUNKS_HOME = 4000;
 const INPUT_RATE_MAX = 40;
 
 export class Host {
@@ -281,29 +291,42 @@ export class Host {
     const era = eraOf(me.tier);
     const want = new Set<number>();
     let sent = 0;
+    let sentBlank = 0;
     const kMin = Math.max(0, era - 2);
+    // Chunks not yet held, nearest the mower first (so its own ground arrives
+    // before it cuts it, when a wide view has hundreds to send).
+    const todo: { key: number; k: number; cx: number; cy: number; d: number }[] = [];
     for (let k = kMin; k < RING_COUNT; k++) {
       const span = CHUNK << k;
       const cx0 = Math.floor(rv.x0 / span);
       const cx1 = Math.floor(rv.x1 / span);
       const cy0 = Math.floor(rv.y0 / span);
       const cy1 = Math.floor(rv.y1 / span);
-      if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > 400) continue;
+      if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > (k >= era ? MAX_VIEW_CHUNKS_HOME : MAX_VIEW_CHUNKS_FINE)) continue;
       for (let cy = cy0; cy <= cy1; cy++)
         for (let cx = cx0; cx <= cx1; cx++) {
           if (ringAt((cx + 0.5) * span, (cy + 0.5) * span) !== k) continue;
           const key = chunkKey(k, cx, cy);
           want.add(key);
-          if (s.chunks.has(key) || sent >= MAX_CHUNKS_PER_SNAPSHOT) continue;
-          const c = f.tiles.chunk(k, cx, cy, f.now);
-          w.u8w(S2C.Chunk).u8w(k).i16(cx).i16(cy).u32(f.tick);
-          if (c && !c.blank) {
-            const z = rle(c.data);
-            w.u32(z.length).bytes(z);
-          } else w.u32(0);
-          s.chunks.add(key);
-          sent++;
+          if (!s.chunks.has(key)) todo.push({ key, k, cx, cy, d: Math.hypot((cx + 0.5) * span - me.x, (cy + 0.5) * span - me.y) });
         }
+    }
+    if (todo.length > MAX_CHUNKS_PER_SNAPSHOT) todo.sort((a, b) => a.d - b.d);
+    for (const { key, k, cx, cy } of todo) {
+      if (sent >= MAX_CHUNKS_PER_SNAPSHOT && sentBlank >= MAX_BLANK_CHUNKS_PER_SNAPSHOT) break;
+      const c = f.tiles.chunk(k, cx, cy, f.now);
+      const blank = !c || c.blank;
+      if (blank ? sentBlank >= MAX_BLANK_CHUNKS_PER_SNAPSHOT : sent >= MAX_CHUNKS_PER_SNAPSHOT) continue;
+      w.u8w(S2C.Chunk).u8w(k).i16(cx).i16(cy).u32(f.tick);
+      if (!blank) {
+        const z = rle(c.data);
+        w.u32(z.length).bytes(z);
+        sent++;
+      } else {
+        w.u32(0);
+        sentBlank++;
+      }
+      s.chunks.add(key);
     }
     for (const key of s.chunks) {
       if (want.has(key)) continue;

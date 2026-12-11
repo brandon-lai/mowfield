@@ -1,5 +1,5 @@
 import { renderBadge } from "@/game/art/icons";
-import { renderMower } from "@/game/art/mowers";
+import { renderMower, tierColor } from "@/game/art/mowers";
 
 const cache = new Map<string, string>();
 
@@ -15,7 +15,7 @@ export function badgeUrl(tier: number, css: number, locked = false) {
       c.translate(size / 2, size / 2);
       c.rotate(-Math.PI / 2);
       const z = size * 1.3;
-      c.drawImage(renderMower(tier, 0, Math.round(z)), -z / 2, -z / 2, z, z);
+      c.drawImage(renderMower(tier, tierColor(tier), Math.round(z)), -z / 2, -z / 2, z, z);
       c.restore();
     }, { locked });
     u = cv.toDataURL();

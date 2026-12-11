@@ -199,6 +199,26 @@ describe("mowers vs mowers", () => {
     expect(other.x).toBeGreaterThan(ox); // the world keeps moving
   });
 
+  it("dropping below a tier and climbing back over it is quiet (no second evolution or shield)", () => {
+    const f = field("classic");
+    const m = put(f, 3, 0, 0, 0, { mass: TIERS[2].unlock + 1 });
+    expect(m.tier).toBe(3);
+    run(f, 2);
+    m.mass = TIERS[2].unlock - 20; // a flower bed or decay takes it under
+    f.step();
+    expect(m.tier).toBe(2);
+    f.events.length = 0;
+    m.mass = TIERS[2].unlock + 1;
+    const shield = m.shieldUntil;
+    f.step();
+    expect(m.tier).toBe(3);
+    expect(f.events.some((e) => e.t === "evolve")).toBe(false);
+    expect(m.shieldUntil).toBe(shield);
+    m.mass = TIERS[3].unlock + 1; // a new high for this life still evolves
+    f.step();
+    expect(f.events.filter((e) => e.t === "evolve").map((e) => (e as { tier: number }).tier)).toEqual([4]);
+  });
+
   it("solid features block, sliding along them", () => {
     let found = false;
     for (const { f: feat, k } of featuresInBox(SEED, -1800, -1800, 1800, 1800)) {

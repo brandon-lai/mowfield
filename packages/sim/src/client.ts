@@ -164,7 +164,8 @@ export class ClientMirror {
           const tick = r.u32();
           const n = r.u32();
           const now = tick * this.dt;
-          if (n === 0) this.tiles.put(k, cx, cy, new Uint8Array(CHUNK * CHUNK * 3), now);
+          // A blank chunk is all tall grass: hold no tiles for it (they appear when first cut).
+          if (n === 0) this.tiles.chunks.delete(k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768));
           else this.tiles.put(k, cx, cy, unrle(r.bytes(n), CHUNK * CHUNK * 3), now);
           this.chunkAt.set(k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768), now);
           this.onChunk?.(k, cx, cy);

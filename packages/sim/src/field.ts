@@ -38,6 +38,8 @@ export interface Mower {
   mass: number;
   tier: number;
   bestTier: number;
+  /** Highest tier reached since this mower last spawned; dropping below it and climbing back is quiet. */
+  lifeTier: number;
   input: Input;
   shieldUntil: number;
   burstUntil: number;
@@ -230,11 +232,15 @@ export function threatOf(me: { mass: number }, other: { mass: number }): Threat 
   return "even";
 }
 
-/** Camera view width in world units: zooms out smoothly with reach, capped at ~266 tiles of the era ring (PRD: <= ~40k tiles on screen). */
+/**
+ * Camera view width in world units: zooms out smoothly with reach, with a knee at VIEW_KNEE so the
+ * mower stays 6-14% of the view width at every tier. No tile cap: past ~250 ring tiles across, the
+ * lawn draws coarser texels (view.ts lawnLevel) so it never draws more than ~40k (PRD).
+ */
 export function viewWidth(mass: number, tier: number) {
-  const reach = Math.max(bodyWidth(mass), deckWidth(tier) * 1.1);
-  const v = T.VIEW0 * Math.pow(reach / T.VIEW_REACH0, T.VIEW_P);
-  return Math.min(v, 266 * (1 << eraOf(tier)));
+  const reach = Math.max(bodyWidth(mass), deckWidth(tier) * 1.1) / T.VIEW_REACH0;
+  if (reach <= T.VIEW_KNEE) return T.VIEW0 * Math.pow(reach, T.VIEW_P);
+  return T.VIEW0 * Math.pow(T.VIEW_KNEE, T.VIEW_P) * Math.pow(reach / T.VIEW_KNEE, T.VIEW_P2);
 }
 
 export interface FieldOptions {
@@ -328,6 +334,7 @@ export class Field {
       mass: T.START_MASS,
       tier: 1,
       bestTier: 1,
+      lifeTier: 1,
       input: { angle: 0, throttle: 0, burst: false, eject: false, emote: 0 },
       shieldUntil: this.now + T.SHIELD_TIME,
       burstUntil: 0,
@@ -365,6 +372,7 @@ export class Field {
     m.sHeading = m.heading;
     m.tier = tierForMass(m.mass);
     m.bestTier = Math.max(m.bestTier, m.tier);
+    m.lifeTier = m.tier;
     this.mowers.set(id, m);
     this.events.push({ t: "spawn", id });
     return m;
@@ -757,7 +765,11 @@ export class Field {
     if (t !== m.tier) {
       const from = m.tier;
       m.tier = t;
-      if (t > from) {
+      // Only a new high for this life evolves (puff, chime, shield). A mower that
+      // lost mass and climbs back over a threshold it already passed does not,
+      // so hovering at a threshold can't farm evolution shields.
+      if (t > m.lifeTier) {
+        m.lifeTier = t;
         m.evolveUntil = this.now + T.EVOLVE_TIME;
         m.evolveFrom = from;
         m.shieldUntil = Math.max(m.shieldUntil, this.now + T.EVOLVE_TIME);
@@ -774,6 +786,7 @@ export class Field {
     m.stars++;
     m.mass = T.START_MASS;
     m.tier = 1;
+    m.lifeTier = 1;
     m.shieldUntil = this.now + T.SHIELD_TIME;
     m.tailwindUntil = this.now + T.RESPAWN_TAILWIND;
     m.cars = [];
@@ -826,6 +839,7 @@ export class Field {
     b.sy = b.y;
     b.mass = T.START_MASS;
     b.tier = 1;
+    b.lifeTier = 1;
     b.speed = 0;
     b.cars = [];
     b.cord = [];
