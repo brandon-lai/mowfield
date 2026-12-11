@@ -223,9 +223,20 @@ export class Host {
   }
 
   viewRect(m: Mower, aspect: number, scale: number) {
-    const vw = viewWidth(m.mass, m.tier) * scale;
-    const vh = vw / aspect;
-    return { x0: m.x - vw / 2, y0: m.y - vh / 2, x1: m.x + vw / 2, y1: m.y + vh / 2 };
+    // The view width applies to the longer screen side, so phones in portrait see as far as landscape screens.
+    const v = viewWidth(m.mass, m.tier) * scale;
+    const vw = aspect >= 1 ? v : v * aspect;
+    const vh = aspect >= 1 ? v / aspect : v;
+    const r = { x0: m.x - vw / 2, y0: m.y - vh / 2, x1: m.x + vw / 2, y1: m.y + vh / 2 };
+    // A bounded lawn (Stripes mode, the start screen) is shown whole.
+    const b = this.field.bounds;
+    if (b) {
+      r.x0 = Math.min(r.x0, -b.w / 2 - 2);
+      r.y0 = Math.min(r.y0, -b.h / 2 - 2);
+      r.x1 = Math.max(r.x1, b.w / 2 + 2);
+      r.y1 = Math.max(r.y1, b.h / 2 + 2);
+    }
+    return r;
   }
 
   private snapshotFor(s: Session, first: boolean) {

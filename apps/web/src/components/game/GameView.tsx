@@ -1,0 +1,159 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { cleanName, type Mode } from "@mowfield/sim";
+import { Game, type Hud as HudState } from "@/game/game";
+import { LocalTransport } from "@/game/transport";
+import { webgl2Available } from "@/game/lawn";
+import { sound } from "@/game/audio";
+import { applyTheme, usePrefs, useReducedMotion } from "@/lib/prefs";
+import { StartPanel } from "./StartPanel";
+import { Hud } from "./Hud";
+import { TopBar } from "./TopBar";
+import { NoWebGL } from "./NoWebGL";
+
+const PAGE = { light: [0.953, 0.941, 0.894], dark: [0.059, 0.086, 0.059] } as const;
+
+/** The start screen's lawn: a small striped lawn an autopilot mows back and forth. */
+export const DEMO = { w: 40, h: 24, warm: 36 };
+
+function startDemo(g: Game) {
+  g.connect(new LocalTransport({ seed: 7, mode: "stripes", bounds: { w: DEMO.w, h: DEMO.h }, demo: true, warm: DEMO.warm, botMin: 0 }), "start", "", "stripes");
+}
+
+export function GameView() {
+  const [prefs, setPrefs] = usePrefs();
+  const reduced = useReducedMotion();
+  const surface = useRef<HTMLDivElement>(null);
+  const lawnCv = useRef<HTMLCanvasElement>(null);
+  const actorCv = useRef<HTMLCanvasElement>(null);
+  const game = useRef<Game | null>(null);
+  const [gl] = useState(webgl2Available);
+  const [hud, setHud] = useState<HudState | null>(null);
+  const [stick, setStick] = useState<{ bx: number; by: number; kx: number; ky: number } | null>(null);
+  const [emotes, setEmotes] = useState<{ x: number; y: number } | null>(null);
+  const [phase, setPhase] = useState<"start" | "play">("start");
+
+  useLayoutEffect(() => {
+    if (!gl) return;
+    const g = new Game(
+      lawnCv.current!,
+      actorCv.current!,
+      surface.current!,
+      {
+        hud: setHud,
+        stick: setStick,
+        emoteMenu: (open, x, y) => setEmotes(open ? { x: x ?? 0, y: y ?? 0 } : null),
+        lockedBurst: () => toast("Throttle burst unlocks at Tier 4.", { id: "burst" }),
+        fatal: (why) => {
+          toast.error(`The field stopped (${why}). Back to the start.`);
+          setPhase("start");
+          startDemo(g);
+        },
+      },
+      { reduced, dark: prefs.theme === "dark", page: [...PAGE[prefs.theme]] as [number, number, number] },
+    );
+    game.current = g;
+    (window as unknown as { __mow: unknown }).__mow = { game: g, sound };
+    void g.start(true).then(() => startDemo(g));
+    const ro = new ResizeObserver(() => g.resize());
+    ro.observe(surface.current!);
+    const vis = () => g.local?.pause(document.visibilityState !== "visible");
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      ro.disconnect();
+      document.removeEventListener("visibilitychange", vis);
+      g.dispose();
+      game.current = null;
+    };
+    // The game lives for the page; prefs flow in through the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gl]);
+
+  useEffect(() => {
+    applyTheme(prefs.theme);
+    const g = game.current;
+    if (g) {
+      g.prefs.dark = prefs.theme === "dark";
+      g.prefs.page = [...PAGE[prefs.theme]] as [number, number, number];
+      g.prefs.reduced = reduced;
+    }
+    sound.fxVol = prefs.fx;
+    sound.musicVol = prefs.music;
+    sound.muted = prefs.muted;
+    sound.applyVolumes();
+  }, [prefs.theme, prefs.fx, prefs.music, prefs.muted, reduced]);
+
+  const mow = (rawName: string, mode: Mode) => {
+    const g = game.current;
+    if (!g) return;
+    sound.unlock();
+    const name = cleanName(rawName, (Math.random() * 1e6) | 0);
+    setPrefs({ name: rawName.trim(), mode });
+    const seed = (Math.random() * 2 ** 31) | 0;
+    const stripes = mode === "stripes";
+    g.connect(
+      new LocalTransport({ seed, mode, bounds: stripes ? { w: 72, h: 44 } : null, botMin: stripes ? 0 : 30 }),
+      "play",
+      name,
+      mode,
+    );
+    setPhase("play");
+    surface.current?.focus();
+  };
+
+  const leave = () => {
+    const g = game.current;
+    if (!g) return;
+    g.leave();
+    setPhase("start");
+    setEmotes(null);
+    setStick(null);
+    startDemo(g);
+  };
+
+  return (
+    <div className="relative h-dvh w-full overflow-hidden bg-background select-none">
+      <div
+        ref={surface}
+        tabIndex={-1}
+        aria-label="The lawn"
+        className="absolute inset-0 touch-none outline-none"
+        style={{ cursor: phase === "play" ? "crosshair" : "default" }}
+      >
+        {gl ? (
+          <>
+            <canvas ref={lawnCv} className="absolute inset-0 size-full" aria-hidden />
+            <canvas ref={actorCv} className="absolute inset-0 size-full" aria-hidden />
+          </>
+        ) : (
+          <NoWebGL />
+        )}
+      </div>
+
+      {stick && (
+        <div aria-hidden className="pointer-events-none absolute inset-0">
+          <div className="absolute size-28 -translate-1/2 rounded-full border-2 border-card/70 bg-card/20" style={{ left: stick.bx, top: stick.by }} />
+          <div className="absolute size-12 -translate-1/2 rounded-full bg-card shadow-card" style={{ left: stick.kx, top: stick.ky }} />
+        </div>
+      )}
+
+      <TopBar phase={phase} onLeave={leave} />
+
+      {phase === "start" ? (
+        <StartPanel onMow={mow} disabled={!gl} />
+      ) : (
+        hud && hud.phase === "play" && (
+          <Hud
+            hud={hud}
+            emotes={emotes}
+            onEmote={(n) => {
+              game.current?.input.sendEmote(n);
+              setEmotes(null);
+            }}
+            onCloseEmotes={() => setEmotes(null)}
+          />
+        )
+      )}
+    </div>
+  );
+}

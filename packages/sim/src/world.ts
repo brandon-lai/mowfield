@@ -52,7 +52,7 @@ export interface FeatureShape {
   w: number;
 }
 
-interface RingLook {
+export interface RingLook {
   grasses: [Grass, Grass, number];
   blobs: [Feature, number][];
   lines: [Feature, number, number][];
@@ -68,7 +68,7 @@ export enum ObstacleKind {
 }
 
 // [kind, probability per feature cell] / lines: [kind, p, width in tiles] / points: [kind, mean count, radius in tiles]
-const LOOK: RingLook[] = [
+export const RING_LOOK: RingLook[] = [
   { grasses: [Grass.Lawn, Grass.Clover, 0.6], blobs: [[Feature.FlowerBed, 0.32]], lines: [[Feature.Path, 0.08, 2.4]], points: [[ObstacleKind.Sprinkler, 0.9, 0.32], [ObstacleKind.Gnome, 0.35, 0.42]] },
   { grasses: [Grass.Lawn, Grass.Tall, 0.52], blobs: [[Feature.FlowerBed, 0.1]], lines: [[Feature.Hedge, 0.28, 1.6], [Feature.Path, 0.2, 3.2]], points: [[ObstacleKind.Rock, 0.9, 0.7]] },
   { grasses: [Grass.Tall, Grass.Wildflowers, 0.56], blobs: [[Feature.Sand, 0.24], [Feature.Pond, 0.22]], lines: [], points: [[ObstacleKind.Rock, 0.55, 0.8]] },
@@ -79,14 +79,14 @@ const LOOK: RingLook[] = [
 
 /** Feature cells are 40 tiles of the ring they sit in. */
 export const FEATURE_CELL = 40;
-const SPAWN_CLEAR = 36;
+export const SPAWN_CLEAR = 36;
 
 export function featureCell(seed: number, k: number, cx: number, cy: number): FeatureShape | null {
   const s = 1 << k;
   const F = FEATURE_CELL * s;
   const ox = cx * F;
   const oy = cy * F;
-  const look = LOOK[k];
+  const look = RING_LOOK[k];
   const h = hash3(seed, cx, cy, k * 7 + 1);
   let r = u01(h);
   const pick = u01(hash3(seed, cx, cy, k * 7 + 2));
@@ -145,7 +145,7 @@ export function classAtPoint(seed: number, k: number, x: number, y: number): num
   const fcy = Math.floor(y / F);
   const f = featureCell(seed, k, fcx, fcy);
   if (f && featureDist(seed, f, x, y, s) < 0) return f.kind;
-  const [a, b, th] = LOOK[k].grasses;
+  const [a, b, th] = RING_LOOK[k].grasses;
   const n = fbm(seed + 31 * k + 5, x / (14 * s), y / (14 * s), 3);
   return n > th ? b : a;
 }
@@ -178,7 +178,7 @@ export interface Obstacle {
 export function cellObstacles(seed: number, k: number, cx: number, cy: number, out: Obstacle[]) {
   const s = 1 << k;
   const F = FEATURE_CELL * s;
-  const look = LOOK[k];
+  const look = RING_LOOK[k];
   let idx = 0;
   for (const [kind, mean, rt] of look.points) {
     const n = Math.floor(mean * 2 * u01(hash3(seed, cx, cy, 100 + k * 13 + kind)) + 0.35);

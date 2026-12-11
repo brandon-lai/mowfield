@@ -1,0 +1,617 @@
+// Original top-down mower illustrations, drawn in code. One unit is the mower's
+// body width; the mower faces +x. Every piece is drawn here, from flat fills,
+// a dark warm outline and one soft highlight, so the twenty read as one set.
+
+export interface MowerPalette {
+  body: string;
+  shade: string;
+  lite: string;
+  trim: string;
+}
+
+/** Player colours. Single-colour bodies with cream or grey trim; no colour pair imitates a real maker's livery. */
+export const PALETTES: MowerPalette[] = [
+  { body: "#c8402f", shade: "#9a2d22", lite: "#e2664f", trim: "#efe4c8" }, // tomato
+  { body: "#e58a2b", shade: "#b0631a", lite: "#f3a955", trim: "#f3ead2" }, // marigold
+  { body: "#4f8fc0", shade: "#356c95", lite: "#77afd6", trim: "#f1ead6" }, // sky
+  { body: "#d9a93a", shade: "#a87e22", lite: "#ecc663", trim: "#f6efd9" }, // mustard
+  { body: "#8a4f7d", shade: "#64355a", lite: "#a9709b", trim: "#f0e2e6" }, // plum
+  { body: "#2f8c84", shade: "#1f6660", lite: "#4fada4", trim: "#f2ead3" }, // teal
+  { body: "#e9dfc4", shade: "#c4b994", lite: "#f8f2df", trim: "#c8402f" }, // cream
+  { body: "#e07a6b", shade: "#b45a4d", lite: "#f09d8f", trim: "#f6ecd9" }, // coral
+];
+
+export const INK = "#2e2620";
+const METAL = "#a3a6a0";
+const METAL_D = "#6f736d";
+const TYRE = "#2b2826";
+const SEAT = "#3b332e";
+const GLASS = "#a9cdd6";
+const CORD = "#e58a2b";
+
+type C = CanvasRenderingContext2D;
+
+function rr(c: C, x: number, y: number, w: number, h: number, r: number) {
+  c.beginPath();
+  c.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
+}
+
+function shape(c: C, fill: string, lw: number) {
+  c.fillStyle = fill;
+  c.fill();
+  c.lineWidth = lw;
+  c.strokeStyle = INK;
+  c.stroke();
+}
+
+function box(c: C, x: number, y: number, w: number, h: number, r: number, fill: string, lw: number) {
+  rr(c, x - w / 2, y - h / 2, w, h, r);
+  shape(c, fill, lw);
+}
+
+function disc(c: C, x: number, y: number, r: number, fill: string, lw: number) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  shape(c, fill, lw);
+}
+
+function wheel(c: C, x: number, y: number, len: number, wid: number, lw: number) {
+  box(c, x, y, len, wid, wid * 0.35, TYRE, lw);
+  c.strokeStyle = "#57504a";
+  c.lineWidth = lw * 0.6;
+  for (let i = -1; i <= 1; i++) {
+    c.beginPath();
+    c.moveTo(x + (i * len) / 4, y - wid * 0.32);
+    c.lineTo(x + (i * len) / 4, y + wid * 0.32);
+    c.stroke();
+  }
+}
+
+/** A soft top-left highlight inside the current path region. */
+function gleam(c: C, x: number, y: number, w: number, h: number, r: number, col: string) {
+  c.save();
+  c.globalAlpha = 0.55;
+  rr(c, x - w / 2 + w * 0.12, y - h / 2 + h * 0.12, w * 0.5, h * 0.22, r * 0.6);
+  c.fillStyle = col;
+  c.fill();
+  c.restore();
+}
+
+function handle(c: C, x0: number, len: number, span: number, lw: number) {
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  c.strokeStyle = INK;
+  c.lineWidth = lw * 3.2;
+  c.beginPath();
+  c.moveTo(x0, -span / 2);
+  c.lineTo(x0 - len, -span / 2.4);
+  c.lineTo(x0 - len, span / 2.4);
+  c.lineTo(x0, span / 2);
+  c.stroke();
+  c.strokeStyle = METAL;
+  c.lineWidth = lw * 1.6;
+  c.stroke();
+  // Grip
+  c.strokeStyle = INK;
+  c.lineWidth = lw * 4.6;
+  c.beginPath();
+  c.moveTo(x0 - len, -span / 3);
+  c.lineTo(x0 - len, span / 3);
+  c.stroke();
+  c.strokeStyle = SEAT;
+  c.lineWidth = lw * 2.6;
+  c.stroke();
+}
+
+function seat(c: C, x: number, y: number, s: number, lw: number) {
+  rr(c, x - s * 0.5, y - s * 0.55, s, s * 1.1, s * 0.35);
+  shape(c, SEAT, lw);
+  rr(c, x - s * 0.62, y - s * 0.5, s * 0.22, s, s * 0.1);
+  shape(c, SEAT, lw);
+}
+
+function steering(c: C, x: number, y: number, r: number, lw: number) {
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.lineWidth = lw * 2.4;
+  c.strokeStyle = INK;
+  c.stroke();
+  c.lineWidth = lw * 1.1;
+  c.strokeStyle = SEAT;
+  c.stroke();
+}
+
+function tractor(c: C, p: MowerPalette, lw: number, o: { len?: number; wid?: number; cab?: boolean } = {}) {
+  const L = o.len ?? 0.95;
+  const W = o.wid ?? 0.62;
+  wheel(c, -L * 0.28, -W * 0.56, L * 0.34, W * 0.24, lw);
+  wheel(c, -L * 0.28, W * 0.56, L * 0.34, W * 0.24, lw);
+  wheel(c, L * 0.3, -W * 0.48, L * 0.22, W * 0.18, lw);
+  wheel(c, L * 0.3, W * 0.48, L * 0.22, W * 0.18, lw);
+  // Hood and fenders
+  box(c, L * 0.18, 0, L * 0.62, W * 0.62, W * 0.2, p.body, lw);
+  gleam(c, L * 0.18, 0, L * 0.62, W * 0.62, W * 0.2, p.lite);
+  box(c, -L * 0.24, 0, L * 0.42, W * 0.92, W * 0.16, p.body, lw);
+  if (o.cab) {
+    box(c, -L * 0.22, 0, L * 0.4, W * 0.72, W * 0.1, GLASS, lw);
+    box(c, -L * 0.22, 0, L * 0.3, W * 0.6, W * 0.08, p.trim, lw);
+  } else {
+    seat(c, -L * 0.3, 0, W * 0.36, lw);
+    steering(c, -L * 0.06, 0, W * 0.13, lw);
+  }
+  // Grille slats
+  c.strokeStyle = p.shade;
+  c.lineWidth = lw;
+  for (let i = -1; i <= 1; i++) {
+    c.beginPath();
+    c.moveTo(L * 0.42, (i * W) / 6);
+    c.lineTo(L * 0.48, (i * W) / 6);
+    c.stroke();
+  }
+}
+
+function deckUnder(c: C, x: number, wid: number, len: number, p: MowerPalette, lw: number) {
+  box(c, x, 0, len, wid, len * 0.45, p.shade, lw);
+}
+
+/** A reel cylinder seen from above: a drum with helical blade lines. */
+function reel(c: C, x: number, y: number, len: number, wid: number, p: MowerPalette, lw: number) {
+  box(c, x, y, len, wid, len * 0.35, METAL, lw);
+  c.save();
+  rr(c, x - len / 2, y - wid / 2, len, wid, len * 0.35);
+  c.clip();
+  c.strokeStyle = METAL_D;
+  c.lineWidth = lw * 0.9;
+  for (let i = -6; i <= 6; i++) {
+    c.beginPath();
+    c.moveTo(x - len / 2, y + (i * wid) / 6);
+    c.lineTo(x + len / 2, y + (i * wid) / 6 + wid / 5);
+    c.stroke();
+  }
+  c.restore();
+  box(c, x, y - wid / 2 - len * 0.12, len * 1.15, len * 0.36, len * 0.12, p.body, lw);
+  box(c, x, y + wid / 2 + len * 0.12, len * 1.15, len * 0.36, len * 0.12, p.body, lw);
+}
+
+export interface DrawOpts {
+  /** Line width in units (outline weight scales with the sprite). */
+  lw: number;
+  /** Animation phase, seconds. */
+  t: number;
+}
+
+export const DRAW: ((c: C, p: MowerPalette, o: DrawOpts) => void)[] = [
+  // 1 Push reel mower
+  (c, p, { lw }) => {
+    handle(c, -0.15, 0.85, 0.6, lw);
+    wheel(c, 0.08, -0.42, 0.42, 0.14, lw);
+    wheel(c, 0.08, 0.42, 0.42, 0.14, lw);
+    reel(c, 0.2, 0, 0.32, 0.66, p, lw);
+    box(c, -0.12, 0, 0.12, 0.5, 0.05, p.shade, lw);
+  },
+  // 2 Corded electric mower
+  (c, p, { lw }) => {
+    handle(c, -0.3, 0.7, 0.58, lw);
+    wheel(c, -0.25, -0.42, 0.22, 0.12, lw);
+    wheel(c, -0.25, 0.42, 0.22, 0.12, lw);
+    wheel(c, 0.3, -0.42, 0.22, 0.12, lw);
+    wheel(c, 0.3, 0.42, 0.22, 0.12, lw);
+    box(c, 0.03, 0, 0.78, 0.8, 0.22, p.body, lw);
+    gleam(c, 0.03, 0, 0.78, 0.8, 0.22, p.lite);
+    box(c, 0.03, 0, 0.36, 0.36, 0.12, p.trim, lw);
+    c.fillStyle = CORD;
+    disc(c, -0.95, 0.12, 0.06, CORD, lw);
+  },
+  // 3 Gas push mower
+  (c, p, { lw }) => {
+    handle(c, -0.32, 0.72, 0.6, lw);
+    wheel(c, -0.28, -0.44, 0.24, 0.13, lw);
+    wheel(c, -0.28, 0.44, 0.24, 0.13, lw);
+    wheel(c, 0.32, -0.44, 0.24, 0.13, lw);
+    wheel(c, 0.32, 0.44, 0.24, 0.13, lw);
+    box(c, 0.02, 0, 0.84, 0.84, 0.18, p.body, lw);
+    gleam(c, 0.02, 0, 0.84, 0.84, 0.18, p.lite);
+    disc(c, 0.04, 0, 0.22, METAL_D, lw);
+    disc(c, 0.04, 0, 0.13, METAL, lw);
+    box(c, 0.3, 0.2, 0.12, 0.12, 0.04, SEAT, lw);
+  },
+  // 4 Self-propelled mower
+  (c, p, { lw }) => {
+    handle(c, -0.34, 0.72, 0.62, lw);
+    wheel(c, -0.28, -0.47, 0.32, 0.16, lw);
+    wheel(c, -0.28, 0.47, 0.32, 0.16, lw);
+    wheel(c, 0.34, -0.45, 0.24, 0.13, lw);
+    wheel(c, 0.34, 0.45, 0.24, 0.13, lw);
+    box(c, 0.02, 0, 0.9, 0.88, 0.2, p.body, lw);
+    gleam(c, 0.02, 0, 0.9, 0.88, 0.2, p.lite);
+    box(c, 0.0, -0.52, 0.3, 0.16, 0.05, p.shade, lw);
+    disc(c, 0.06, 0.04, 0.22, METAL_D, lw);
+    disc(c, 0.06, 0.04, 0.12, p.trim, lw);
+    c.strokeStyle = INK;
+    c.lineWidth = lw * 2.4;
+    c.beginPath();
+    c.moveTo(-0.82, -0.2);
+    c.lineTo(-0.82, 0.2);
+    c.stroke();
+  },
+  // 5 Riding mower
+  (c, p, { lw }) => {
+    deckUnder(c, 0.0, 1.0, 0.36, p, lw);
+    tractor(c, p, lw, { len: 0.95, wid: 0.66 });
+  },
+  // 6 Zero-turn mower
+  (c, p, { lw }) => {
+    box(c, 0.34, 0, 0.36, 1.06, 0.14, p.shade, lw);
+    wheel(c, -0.3, -0.46, 0.4, 0.22, lw);
+    wheel(c, -0.3, 0.46, 0.4, 0.22, lw);
+    disc(c, 0.12, -0.36, 0.07, TYRE, lw);
+    disc(c, 0.12, 0.36, 0.07, TYRE, lw);
+    box(c, -0.16, 0, 0.62, 0.62, 0.14, p.body, lw);
+    gleam(c, -0.16, 0, 0.62, 0.62, 0.14, p.lite);
+    seat(c, -0.24, 0, 0.3, lw);
+    c.strokeStyle = INK;
+    c.lineWidth = lw * 2.2;
+    c.lineCap = "round";
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(0.02, s * 0.12);
+      c.lineTo(0.02, s * 0.26);
+      c.stroke();
+    }
+  },
+  // 7 Lawn tractor with bagger
+  (c, p, { lw }) => {
+    box(c, -0.62, 0, 0.36, 0.8, 0.1, METAL_D, lw);
+    box(c, -0.64, -0.2, 0.28, 0.32, 0.1, p.trim, lw);
+    box(c, -0.64, 0.2, 0.28, 0.32, 0.1, p.trim, lw);
+    deckUnder(c, 0.0, 1.0, 0.34, p, lw);
+    tractor(c, p, lw, { len: 0.95, wid: 0.66 });
+  },
+  // 8 Robot mower
+  (c, p, { lw }) => {
+    disc(c, -0.24, -0.4, 0.12, TYRE, lw);
+    disc(c, -0.24, 0.4, 0.12, TYRE, lw);
+    c.beginPath();
+    c.ellipse(0, 0, 0.52, 0.46, 0, 0, Math.PI * 2);
+    shape(c, p.body, lw);
+    c.beginPath();
+    c.ellipse(-0.04, 0, 0.36, 0.32, 0, 0, Math.PI * 2);
+    shape(c, p.trim, lw);
+    disc(c, 0.3, 0, 0.06, GLASS, lw);
+    c.save();
+    c.globalAlpha = 0.5;
+    c.beginPath();
+    c.ellipse(-0.12, -0.12, 0.16, 0.07, -0.4, 0, Math.PI * 2);
+    c.fillStyle = "#fff8e6";
+    c.fill();
+    c.restore();
+  },
+  // 9 Fairway mower: five reels ahead of a compact tractor
+  (c, p, { lw }) => {
+    reel(c, 0.62, -0.42, 0.18, 0.34, p, lw);
+    reel(c, 0.62, 0, 0.18, 0.34, p, lw);
+    reel(c, 0.62, 0.42, 0.18, 0.34, p, lw);
+    reel(c, 0.34, -0.62, 0.18, 0.3, p, lw);
+    reel(c, 0.34, 0.62, 0.18, 0.3, p, lw);
+    tractor(c, p, lw, { len: 0.8, wid: 0.6 });
+  },
+  // 10 Stadium striper: a heavy roller behind leaves the stripe
+  (c, p, { lw }) => {
+    box(c, -0.66, 0, 0.2, 1.08, 0.08, METAL, lw);
+    c.strokeStyle = p.trim;
+    c.lineWidth = lw * 1.4;
+    for (let i = -4; i <= 4; i++) {
+      c.beginPath();
+      c.moveTo(-0.74, i * 0.12);
+      c.lineTo(-0.58, i * 0.12);
+      c.stroke();
+    }
+    deckUnder(c, 0.05, 1.04, 0.36, p, lw);
+    tractor(c, p, lw, { len: 0.9, wid: 0.64 });
+  },
+  // 11 Flail tractor: a hammer flail head in front
+  (c, p, { lw }) => {
+    tractor(c, p, lw, { len: 0.9, wid: 0.64, cab: true });
+    box(c, 0.62, 0, 0.26, 1.1, 0.06, p.shade, lw);
+    c.fillStyle = METAL;
+    for (let i = -5; i <= 5; i++) {
+      rr(c, 0.74, i * 0.095 - 0.03, 0.08, 0.06, 0.02);
+      shape(c, METAL, lw * 0.6);
+    }
+  },
+  // 12 Disc mower conditioner: a wide bar of spinning discs, offset to the side
+  (c, p, { lw, t }) => {
+    box(c, 0.05, 0.62, 0.32, 1.2, 0.1, p.shade, lw);
+    for (let i = 0; i < 5; i++) {
+      const y = 0.14 + i * 0.24;
+      disc(c, 0.05, y, 0.1, METAL, lw * 0.7);
+      c.strokeStyle = INK;
+      c.lineWidth = lw * 0.8;
+      const a = t * 9 + i;
+      c.beginPath();
+      c.moveTo(0.05 + Math.cos(a) * 0.09, y + Math.sin(a) * 0.09);
+      c.lineTo(0.05 - Math.cos(a) * 0.09, y - Math.sin(a) * 0.09);
+      c.stroke();
+    }
+    tractor(c, p, lw, { len: 0.9, wid: 0.6, cab: true });
+  },
+  // 13 Combine harvester
+  (c, p, { lw, t }) => drawCombine(c, p, lw, t),
+  // 14 Combine with grain cart (the cart is drawn as its own car)
+  (c, p, { lw, t }) => drawCombine(c, p, lw, t, true),
+  // 15 Land train: lead engine (cars drawn separately)
+  (c, p, { lw }) => {
+    box(c, 0.0, 0, 1.1, 0.9, 0.12, p.shade, lw);
+    box(c, 0.08, 0, 0.8, 0.72, 0.14, p.body, lw);
+    gleam(c, 0.08, 0, 0.8, 0.72, 0.14, p.lite);
+    box(c, -0.18, 0, 0.3, 0.5, 0.08, GLASS, lw);
+    box(c, 0.36, 0, 0.18, 0.56, 0.06, p.trim, lw);
+    for (const s of [-1, 1]) for (const x of [-0.36, 0.34]) wheel(c, x, s * 0.5, 0.26, 0.12, lw);
+  },
+  // 16 Mowing zeppelin
+  (c, p, { lw }) => {
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(-0.62, s * 0.12);
+      c.lineTo(-0.92, s * 0.42);
+      c.lineTo(-0.82, s * 0.08);
+      c.closePath();
+      shape(c, p.shade, lw);
+    }
+    c.beginPath();
+    c.ellipse(0, 0, 0.92, 0.42, 0, 0, Math.PI * 2);
+    shape(c, p.body, lw);
+    c.save();
+    c.beginPath();
+    c.ellipse(0, 0, 0.92, 0.42, 0, 0, Math.PI * 2);
+    c.clip();
+    c.strokeStyle = p.shade;
+    c.lineWidth = lw * 1.1;
+    for (let i = -3; i <= 3; i++) {
+      c.beginPath();
+      c.ellipse(0, 0, 0.92, Math.abs(i) * 0.14 + 0.001, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.restore();
+    c.save();
+    c.globalAlpha = 0.5;
+    c.beginPath();
+    c.ellipse(-0.1, -0.2, 0.5, 0.08, 0, 0, Math.PI * 2);
+    c.fillStyle = p.lite;
+    c.fill();
+    c.restore();
+    box(c, 0.1, 0, 0.36, 0.14, 0.05, p.trim, lw);
+  },
+  // 17 Terraformer: tracked crawler with a giant drum
+  (c, p, { lw }) => {
+    for (const s of [-1, 1]) {
+      box(c, -0.08, s * 0.46, 1.1, 0.22, 0.1, TYRE, lw);
+      c.strokeStyle = "#57504a";
+      c.lineWidth = lw * 0.8;
+      for (let i = -5; i <= 5; i++) {
+        c.beginPath();
+        c.moveTo(-0.08 + i * 0.1, s * 0.46 - 0.09);
+        c.lineTo(-0.08 + i * 0.1, s * 0.46 + 0.09);
+        c.stroke();
+      }
+    }
+    box(c, 0.62, 0, 0.3, 1.3, 0.14, METAL, lw);
+    c.strokeStyle = METAL_D;
+    c.lineWidth = lw;
+    for (let i = -6; i <= 6; i++) {
+      c.beginPath();
+      c.moveTo(0.5, i * 0.1);
+      c.lineTo(0.74, i * 0.1 + 0.05);
+      c.stroke();
+    }
+    box(c, -0.1, 0, 0.9, 0.72, 0.14, p.body, lw);
+    gleam(c, -0.1, 0, 0.9, 0.72, 0.14, p.lite);
+    box(c, -0.26, 0, 0.32, 0.44, 0.08, GLASS, lw);
+    disc(c, 0.14, 0, 0.14, p.trim, lw);
+  },
+  // 18 Orbital mower: a satellite with a mowing beam lens
+  (c, p, { lw }) => {
+    for (const s of [-1, 1]) {
+      box(c, 0, s * 0.62, 0.5, 0.46, 0.04, "#3f5c7a", lw);
+      c.strokeStyle = "#7fa3c4";
+      c.lineWidth = lw * 0.7;
+      for (let i = -1; i <= 1; i++) {
+        c.beginPath();
+        c.moveTo(-0.25, s * 0.62 + i * 0.12);
+        c.lineTo(0.25, s * 0.62 + i * 0.12);
+        c.stroke();
+      }
+      box(c, 0, s * 0.3, 0.08, 0.2, 0.02, METAL, lw);
+    }
+    disc(c, 0, 0, 0.32, p.body, lw);
+    disc(c, 0, 0, 0.2, p.trim, lw);
+    disc(c, 0, 0, 0.1, GLASS, lw);
+  },
+  // 19 Moon barber: a crescent station with a ring of blades
+  (c, p, { lw, t }) => {
+    c.save();
+    c.rotate(t * 0.6);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * 0.7, Math.sin(a) * 0.7);
+      c.lineTo(Math.cos(a + 0.18) * 0.92, Math.sin(a + 0.18) * 0.92);
+      c.lineTo(Math.cos(a + 0.3) * 0.72, Math.sin(a + 0.3) * 0.72);
+      c.closePath();
+      shape(c, METAL, lw * 0.8);
+    }
+    c.restore();
+    c.beginPath();
+    c.arc(0, 0, 0.72, 0, Math.PI * 2);
+    c.lineWidth = lw * 2;
+    c.strokeStyle = INK;
+    c.stroke();
+    c.beginPath();
+    c.arc(0, 0, 0.58, 0, Math.PI * 2);
+    c.arc(0.18, -0.1, 0.48, 0, Math.PI * 2, true);
+    shape(c, p.body, lw);
+    disc(c, -0.3, 0.16, 0.08, p.trim, lw);
+    disc(c, -0.36, -0.12, 0.05, p.trim, lw);
+  },
+  // 20 Planet barber: a ringed comb that grooms worlds
+  (c, p, { lw, t }) => {
+    c.save();
+    c.rotate(-t * 0.25);
+    c.beginPath();
+    c.ellipse(0, 0, 0.96, 0.96, 0, 0, Math.PI * 2);
+    c.ellipse(0, 0, 0.78, 0.78, 0, 0, Math.PI * 2, true);
+    shape(c, p.shade, lw);
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      c.beginPath();
+      c.moveTo(Math.cos(a) * 0.96, Math.sin(a) * 0.96);
+      c.lineTo(Math.cos(a) * 1.04, Math.sin(a) * 1.04);
+      c.lineWidth = lw * 1.4;
+      c.strokeStyle = INK;
+      c.stroke();
+    }
+    c.restore();
+    disc(c, 0, 0, 0.54, p.body, lw);
+    c.save();
+    c.beginPath();
+    c.arc(0, 0, 0.54, 0, Math.PI * 2);
+    c.clip();
+    c.strokeStyle = p.lite;
+    c.lineWidth = lw * 2;
+    for (let i = -3; i <= 3; i++) {
+      c.beginPath();
+      c.moveTo(-0.6, i * 0.14);
+      c.lineTo(0.6, i * 0.14 + 0.05);
+      c.stroke();
+    }
+    c.restore();
+    disc(c, 0, 0, 0.54, "rgba(0,0,0,0)", lw);
+    disc(c, 0.18, -0.16, 0.1, p.trim, lw);
+  },
+];
+
+function drawCombine(c: C, p: MowerPalette, lw: number, t: number, auger = false) {
+  // Header with a turning reel
+  box(c, 0.6, 0, 0.3, 1.36, 0.06, p.shade, lw);
+  c.save();
+  rr(c, 0.46, -0.66, 0.26, 1.32, 0.06);
+  c.clip();
+  c.strokeStyle = p.trim;
+  c.lineWidth = lw * 1.2;
+  const ph = (t * 2) % 1;
+  for (let i = 0; i < 3; i++) {
+    const x = 0.48 + ((i / 3 + ph) % 1) * 0.24;
+    c.beginPath();
+    c.moveTo(x, -0.66);
+    c.lineTo(x, 0.66);
+    c.stroke();
+  }
+  c.restore();
+  for (const s of [-1, 1]) wheel(c, 0.18, s * 0.42, 0.3, 0.16, lw);
+  for (const s of [-1, 1]) wheel(c, -0.5, s * 0.36, 0.2, 0.12, lw);
+  box(c, -0.12, 0, 0.88, 0.66, 0.12, p.body, lw);
+  gleam(c, -0.12, 0, 0.88, 0.66, 0.12, p.lite);
+  box(c, -0.3, 0, 0.36, 0.42, 0.08, p.shade, lw);
+  box(c, 0.2, 0.0, 0.26, 0.4, 0.06, GLASS, lw);
+  if (auger) {
+    c.lineCap = "round";
+    c.strokeStyle = INK;
+    c.lineWidth = lw * 4;
+    c.beginPath();
+    c.moveTo(-0.3, -0.2);
+    c.lineTo(-0.1, -0.78);
+    c.stroke();
+    c.strokeStyle = METAL;
+    c.lineWidth = lw * 2.2;
+    c.stroke();
+  }
+}
+
+/** The towed grain cart (T14) and land-train deck cars (T15). */
+export function drawCar(c: C, p: MowerPalette, tier: number, lw: number) {
+  if (tier === 14) {
+    for (const s of [-1, 1]) wheel(c, -0.05, s * 0.44, 0.34, 0.16, lw);
+    box(c, 0, 0, 0.8, 0.74, 0.1, p.body, lw);
+    box(c, 0, 0, 0.6, 0.54, 0.08, "#d2b46a", lw);
+    c.strokeStyle = "#b39550";
+    c.lineWidth = lw;
+    for (let i = -2; i <= 2; i++) {
+      c.beginPath();
+      c.moveTo(-0.26, i * 0.1);
+      c.lineTo(0.26, i * 0.1 + 0.03);
+      c.stroke();
+    }
+    c.strokeStyle = INK;
+    c.lineWidth = lw * 2;
+    c.beginPath();
+    c.moveTo(0.4, 0);
+    c.lineTo(0.62, 0);
+    c.stroke();
+    return;
+  }
+  box(c, 0, 0, 0.9, 1.0, 0.1, p.shade, lw);
+  box(c, 0, 0, 0.62, 0.74, 0.12, p.body, lw);
+  disc(c, 0, 0, 0.16, METAL, lw);
+  for (const s of [-1, 1]) wheel(c, 0, s * 0.52, 0.26, 0.12, lw);
+  c.strokeStyle = INK;
+  c.lineWidth = lw * 2;
+  c.beginPath();
+  c.moveTo(0.45, 0);
+  c.lineTo(0.62, 0);
+  c.stroke();
+}
+
+/** How far the art reaches from the body centre, in body widths, for sizing its texture. */
+export function artExtent(tier: number) {
+  if (tier <= 4) return 1.25;
+  if (tier === 12 || tier === 13 || tier === 14 || tier === 17) return 1.0;
+  if (tier === 20) return 1.1;
+  return 1.0;
+}
+
+/** Draw a mower into a square canvas of `px` pixels, facing right. */
+export function renderMower(tier: number, color: number, px: number, t = 0): HTMLCanvasElement {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = px;
+  const c = cv.getContext("2d")!;
+  const ext = artExtent(tier);
+  const s = px / (2 * ext);
+  c.translate(px / 2, px / 2);
+  c.scale(s, s);
+  const lw = Math.max(1.1 / s, 0.022);
+  c.lineJoin = "round";
+  DRAW[tier - 1](c, PALETTES[color % PALETTES.length], { lw, t });
+  return cv;
+}
+
+export function renderCar(tier: number, color: number, px: number): HTMLCanvasElement {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = px;
+  const c = cv.getContext("2d")!;
+  const s = px / 2;
+  c.translate(px / 2, px / 2);
+  c.scale(s, s);
+  c.lineJoin = "round";
+  drawCar(c, PALETTES[color % PALETTES.length], tier, Math.max(1.1 / s, 0.022));
+  return cv;
+}
+
+/** A soft drop shadow from any sprite: silhouette, downsampled and scaled back up. */
+export function shadowOf(src: HTMLCanvasElement): HTMLCanvasElement {
+  const px = src.width;
+  const small = document.createElement("canvas");
+  const q = Math.max(4, Math.round(px / 6));
+  small.width = small.height = q;
+  const sc = small.getContext("2d")!;
+  sc.drawImage(src, 0, 0, q, q);
+  sc.globalCompositeOperation = "source-in";
+  sc.fillStyle = "#1b2a12";
+  sc.fillRect(0, 0, q, q);
+  const out = document.createElement("canvas");
+  out.width = out.height = px;
+  const oc = out.getContext("2d")!;
+  oc.imageSmoothingEnabled = true;
+  oc.imageSmoothingQuality = "high";
+  oc.drawImage(small, 0, 0, px, px);
+  return out;
+}

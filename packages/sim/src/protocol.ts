@@ -209,3 +209,11 @@ export function encodeInput(angle: number, throttle: number, buttons: number, em
 export function encodeJoin(name: string, mode: number, aspect: number, token: string) {
   return new W(64).u8w(C2S.Join).u8w(mode).u16(Math.round(aspect * 1000)).str(name).str(token).done();
 }
+
+export function encodePing(t: number) {
+  return new W(9).u8w(C2S.Ping).f64(t).done();
+}
+
+export function encodeLeave() {
+  return new Uint8Array([C2S.Leave]);
+}

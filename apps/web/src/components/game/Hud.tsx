@@ -1,0 +1,173 @@
+import { useEffect, useState } from "react";
+import { ERAS, MAX_TIER, TIERS, ringName, tierDef } from "@mowfield/sim";
+import type { Hud as HudState } from "@/game/game";
+import { EMOTES } from "@/game/art/icons";
+import { Kbd } from "@/components/ui/kbd";
+import { cn } from "@/lib/utils";
+import { badgeUrl } from "./art";
+import { Gauge } from "./Gauge";
+import { Minimap } from "./Minimap";
+
+const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}k` : Math.round(n).toLocaleString());
+
+function Leaderboard({ hud }: { hud: HudState }) {
+  const rows = hud.board.slice(0, 10);
+  const meShown = rows.some((r) => r.me);
+  return (
+    <section aria-label="Leaderboard" className="card-float hidden w-60 p-3 md:block">
+      <h2 className="label-display mb-1.5 text-lg">Leaderboard</h2>
+      <ol className="grid gap-0.5 text-sm">
+        {rows.map((r, i) => (
+          <li key={r.id} className={cn("flex items-center gap-2 rounded-md px-1.5 py-0.5", r.me && "bg-muted font-bold")}>
+            <span className="w-5 text-right text-muted-foreground tabular-nums">{i + 1}</span>
+            <span className="min-w-0 flex-1 truncate">{r.name}</span>
+            {r.bot && <span className="rounded-sm border border-dashed border-border px-1 text-xs text-muted-foreground" title="Bot">bot</span>}
+            <span className="tabular-nums">{fmt(r.mass)}</span>
+          </li>
+        ))}
+        {!meShown && hud.rank > 0 && (
+          <li className="mt-1 flex items-center gap-2 rounded-md border-t border-dashed border-border bg-muted px-1.5 pt-1 font-bold">
+            <span className="w-5 text-right tabular-nums">{hud.rank}</span>
+            <span className="min-w-0 flex-1 truncate">{hud.name}</span>
+            <span className="tabular-nums">{fmt(hud.mass)}</span>
+          </li>
+        )}
+      </ol>
+    </section>
+  );
+}
+
+function TierRow({ tier, best }: { tier: number; best: number }) {
+  const era = tierDef(tier).era;
+  const tiers = TIERS.filter((t) => t.era === era || t.tier === Math.min(MAX_TIER, TIERS.filter((u) => u.era === era).at(-1)!.tier + 1));
+  return (
+    <ul className="flex items-center gap-1" aria-label={`${ERAS[era].name} tiers`}>
+      {tiers.map((t) => {
+        const locked = t.tier > Math.max(tier, best);
+        return (
+          <li key={t.tier}>
+            <img
+              src={badgeUrl(t.tier, 26, locked)}
+              width={26}
+              height={26}
+              alt={`Tier ${t.tier}, ${t.name}${locked ? ", locked" : ""}`}
+              title={`Tier ${t.tier}: ${t.name}`}
+              className={cn("rounded-full", t.tier === tier && "outline-2 outline-offset-1 outline-gauge")}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function EvolutionCard({ tier }: { tier: number }) {
+  const t = tierDef(tier);
+  return (
+    <div role="status" className="pointer-events-none absolute inset-x-0 top-20 flex justify-center px-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-2">
+      <div className="flex items-center gap-3 rounded-full bg-badge py-2 pr-6 pl-2 text-badge-thread shadow-card outline-2 -outline-offset-6 outline-dashed outline-badge-thread/70">
+        <img src={badgeUrl(tier, 52)} width={52} height={52} alt="" />
+        <div>
+          <p className="label-display text-xl">{t.name}</p>
+          <p className="text-sm opacity-90">{t.change}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Hud({
+  hud,
+  emotes,
+  onEmote,
+  onCloseEmotes,
+}: {
+  hud: HudState;
+  emotes: { x: number; y: number } | null;
+  onEmote: (n: number) => void;
+  onCloseEmotes: () => void;
+}) {
+  const t = tierDef(hud.tier);
+  const next = hud.tier < MAX_TIER ? tierDef(hud.tier + 1) : null;
+  const [evo, setEvo] = useState<number | null>(null);
+  useEffect(() => {
+    if (!hud.evolvedTo) return;
+    setEvo(hud.evolvedTo);
+    const id = setTimeout(() => setEvo(null), 3200);
+    return () => clearTimeout(id);
+  }, [hud.evolvedTo]);
+  const touch = matchMedia("(pointer: coarse)").matches;
+
+  return (
+    <>
+      <div className="pointer-events-none absolute top-[4.75rem] right-3 grid justify-items-end gap-2 sm:right-4">
+        <Leaderboard hud={hud} />
+        {hud.rank > 0 && (
+          <p className="card-float px-3 py-1.5 text-sm font-bold md:hidden">
+            #{hud.rank} of {hud.total}
+          </p>
+        )}
+      </div>
+
+      {hud.mowedBy && (
+        <div role="status" className="pointer-events-none absolute inset-x-0 top-20 flex justify-center px-3">
+          <p className="card-float px-4 py-2 text-center">
+            Mowed by <b>{hud.mowedBy}</b>. Back to Tier 1, best tier kept.
+          </p>
+        </div>
+      )}
+      {evo && !hud.mowedBy && <EvolutionCard tier={evo} />}
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3 sm:p-4">
+        <div className="hidden w-48 lg:block" aria-hidden={touch}>
+          {!touch && (
+            <ul className="grid gap-1 text-sm text-muted-foreground">
+              <li className={cn(hud.burstLocked && "opacity-60")}>
+                <Kbd>Space</Kbd> burst{hud.burstLocked && <span> · locked until Tier 4</span>}
+              </li>
+              <li><Kbd>W</Kbd> eject</li>
+              <li><Kbd>1</Kbd><Kbd>2</Kbd><Kbd>3</Kbd> emotes</li>
+            </ul>
+          )}
+        </div>
+
+        <section aria-label="Your mower" className="card-float pointer-events-auto flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-3 sm:max-w-[30rem] sm:flex-none sm:p-3">
+          <img src={badgeUrl(hud.tier, 56)} width={56} height={56} alt="" className="hidden shrink-0 sm:block" />
+          <div className="grid min-w-0 flex-1 gap-1">
+            <p className="label-display truncate text-xl sm:text-2xl">{t.name}</p>
+            <p className="flex items-baseline gap-2 truncate text-sm text-muted-foreground">
+              <span className="truncate">{hud.name}</span>
+              <span className="text-foreground font-bold tabular-nums">{fmt(hud.mass)}</span>
+              {hud.stripe > 1.01 && <span className="tabular-nums">stripe ×{hud.stripe.toFixed(2)}</span>}
+            </p>
+            <TierRow tier={hud.tier} best={hud.bestTier} />
+          </div>
+          <Gauge value={hud.progress} label={next ? `Progress to ${next.name}` : "Top tier"} size={touch ? 72 : 88} />
+        </section>
+
+        <div className="pointer-events-auto grid justify-items-center gap-1">
+          <Minimap x={hud.x} y={hud.y} ring={hud.ring} size={touch ? 84 : 112} />
+          <p className="label-display text-sm text-foreground/80">{ringName(hud.ring)}</p>
+        </div>
+      </div>
+
+      {emotes && (
+        <div className="absolute inset-0" onPointerDown={onCloseEmotes}>
+          <div className="card-float absolute flex -translate-1/2 gap-1 rounded-full p-1.5" style={{ left: emotes.x, top: emotes.y - 56 }} role="menu" aria-label="Emotes">
+            {EMOTES.map((e, i) => (
+              <button
+                key={e}
+                role="menuitem"
+                className="grid size-11 place-items-center rounded-full text-sm font-bold hover:bg-muted motion-safe:active:scale-[0.96]"
+                onPointerDown={(ev) => ev.stopPropagation()}
+                onClick={() => onEmote(i + 1)}
+              >
+                {e === "Nice stripes" ? "Nice" : e}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
