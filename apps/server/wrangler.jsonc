@@ -10,7 +10,11 @@
     "bindings": [
       { "name": "FIELD", "class_name": "FieldDO" },
       { "name": "REGISTRY", "class_name": "RegistryDO" }
-    ]
+    ],
+    // A field with players ticks every 33 ms, so it never hibernates and a deferred update
+    // left one on old code for 10+ minutes. Tile state regrows anyway and clients rejoin,
+    // so a deploy resets fields at once.
+    "code_update_strategy": { "mode": "immediate" }
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FieldDO", "RegistryDO"] }],
   "d1_databases": [

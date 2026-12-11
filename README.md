@@ -98,11 +98,16 @@ Other server decisions:
 - **Clients send only steering and buttons.** Join carries a name, a Re-Seed star token (the server verifies it and ignores anything it didn't sign) and the party friend's id; input carries an angle, throttle and buttons. Any other message, an oversize frame or a value out of range is counted as rejected and ignored (tested in `apps/server/test/room.test.ts` and `packages/sim/test/host.test.ts`).
 - **Party links put you next to your friend.** `/?party=<field>&with=<id>` joins that field and spawns you on clear grass 8 units plus the friend's body width away (`T.PARTY_SPAWN_DIST`, backyard ring only), falling back to a normal spawn.
 - **Admin secret.** Moderation and the metrics summary need `Authorization: Bearer <ADMIN_SECRET>`. To rotate it: `cd apps/server && openssl rand -hex 32 | npx wrangler@4 secret put ADMIN_SECRET`.
+- **Dropped sockets.** Both gate runs saw Cloudflare's edge drop a batch of sockets at once (code 1006): all 22 at about 408 s in run 1, and 9 of 22 at about 506 s in run 2. Three things handle it:
+  - the client rejoins the same field by itself, up to 3 times (after 0.4, 1.5 and 4 s), and returns to the start screen only after the third failure;
+  - on join the server gives each client a secret 8-byte resume key, and a rejoin that presents it takes over the same mower, keeping its mass, tier and place. A wrong key is just a new player, and the key is never broadcast;
+  - the field never heard those sockets close, so run 2 left 9 "ghost" connections holding mowers and keeping the field awake. A session silent for 75 s (`IDLE_MS`; clients ping every 2 s, from a timer, so a hidden tab stays alive) is now closed. `/health` counts `reaped` and `resumed`.
+- **Deploys reset fields at once** (`code_update_strategy: immediate`). Cloudflare defers Durable Object code updates until an object hibernates, but a field with players ticks every 33 ms and never does: after one deploy, the old code kept running for over 10 minutes. Tile state regrows anyway, and clients rejoin by themselves (at Tier 1, since the reset field has forgotten them).
 - **Deploying the Worker** happens only from a clean tree at a pushed commit: `cd apps/server && npx wrangler@4 deploy --var GIT_SHA:$(git rev-parse HEAD)`, then `curl …/version`. Cloudflare's GitHub app (deploy on push) isn't connected, because that needs Brandon; it's an optional next step.
 
 ### Free-plan headroom
 
-Measured on gate run 1 (20 headless clients plus 2 browsers, 22 players and 8 bots on one field, about 7 minutes): the field Durable Object used about 2.3 s of CPU per minute (`durableObjectsPeriodicGroups`), its loop ran at about 30 ticks/s with a p50/p99 gap of 32/33 ms and no stalls, and each client received 19.9 snapshots/s at 3.0 KB/s (p50; max 5.1 KB/s) while sending 8.6 input messages/s.
+Measured on the two Phase 2 gate runs (20 headless clients plus 2 browsers on one field, 7 and 11 minutes; numbers below): the field Durable Object used 2.3 to 3.5 s of CPU per minute (`durableObjectsPeriodicGroups`), its loop ran at about 30 ticks/s with a p50/p99 gap of 32/33 ms and no stalls, and each client received 19.9 snapshots/s at 3 to 4 KB/s (p50) while sending 8.6 input messages/s.
 
 The Workers Free limits that bind, and what fits in them:
 
@@ -111,7 +116,7 @@ The Workers Free limits that bind, and what fits in them:
 | 13,000 GB-s of Durable Object duration | A field with anyone on it stays awake: 128 MB × 3,600 s = 450 GB-s per field-hour | about 29 field-hours |
 | 100,000 requests | Incoming WebSocket messages count at 20:1. 8.6 msg/s is about 1,550 requests per player-hour | about 65 player-hours |
 | 100,000 D1 rows written | Boards, gallery, events: a few rows per round | not the limit |
-| CPU time | The loop is a `setTimeout` chain inside the field object (no alarms, so no extra requests); measured CPU is about 4% of wall time with 30 mowers | not the limit |
+| CPU time | The loop is a `setTimeout` chain inside the field object (no alarms, so no extra requests); measured CPU is 4 to 6% of wall time with 30 to 40 mowers | not the limit |
 
 So on Free, about 65 player-hours a day fit (for example, 8 people playing 8 hours, or a busy evening with 20 people for 3 hours), bounded by WebSocket requests first. An empty field stops ticking and is evicted, so idle time costs nothing. Halving input to 5 Hz would roughly double the player-hours, at some cost to turning feel; we kept 10 Hz.
 
@@ -146,6 +151,26 @@ The PRD says every number is a starting value. These are the ones changed or add
 | Crunch | Tier 1 (2 tiles/s): 25 of 25 tiles got their own snip. Tier 7 (208 tiles/s): 14 snips/s at most, the rest in the rustle bed. Tier 8 (339 tiles/s): 13 snips/s. Peak 0.28 (1.0 clips); a tile waits 74 ms at most for its snip | audio stats over 11 s of play (`window.__mow.sound.stats`). Distinct snips are capped at 16 a second and varied in pitch, length and loudness; a soft band-limited rustle bed fades in from 8 tiles/s, so a wide deck sounds full rather than like a hiss. |
 | Stripes read as two-tone | tone A luma 153 to 156, tone B 141, uncut 134 | sampled from a capture of back-and-forth passes |
 | Frame time on the real GPU (`GPU=1`, M-series, production build) | 60 fps, p95 16.7 to 16.8 ms, no frame over 20 ms, in all six runs: 1920×1080 DPR 1, 1440×900 DPR 2 and 390×844 DPR 3 with 4× CPU throttling, each at Tier 1 and Tier 8 | median of 3 runs each, rAF intervals over 10 s of steady circling after a 2 s warm-up (`files/tools/matrix.sh`). Load averages 3.5 to 5.9, two other headless Chromes running (not tinyslam's), battery 63 to 66% after the charger came off (above the 50% rule). The first pass failed at 1440×900 DPR 2 (40 fps, p95 50 ms): 4× MSAA on the sprite layer's RenderTexture at 5+ Mpx. Sprites are alpha-edged textures, so MSAA is now off; the lawn canvas also gets a 2.6 Mpx budget (1.42× at 1440×900, blades keep their CSS size), plus a 15% step down after 1.5 s of slow frames. Lawn at full DPR 2 still dropped frames, so the budget stays. Uncapped (`--disable-gpu-vsync`), 1080p T1 runs about 110 fps. Orbit is a Phase 3 tier, so it gets timed there. |
+
+## Measurements (Phase 2)
+
+The gate: "20 real players can share a server with no visible lag." Run 2 is the one that counts; run 1 was cut short when the edge dropped every socket at about 408 s, which is what led to the automatic rejoin. Evidence for both runs is in the build's session files (`gate2/run1`, `gate2/run2`: load.json, soak.json, health.jsonl, captures).
+
+**Run 2:** 11 December, 00:20 to 00:32 EST, field `classic-gr0020`, against production (Vercel web, workers.dev server). 20 headless clients (`apps/server/scripts/load.ts`: steer, a 90° turn every 4 to 7 s, ping every 2 s) for 643 s, plus two real Chrome windows on the GPU, joined by party link, for 620 s. The Mac was on its charger; load average 3.8, with another build's two headless Chromes running.
+
+| What | Result |
+| --- | --- |
+| Server tick (Durable Object) | about 30 ticks/s for the whole run; loop gap p50 32 ms, p99 33 ms; 0 stalls. The Workers runtime freezes `performance.now()` inside a request, so the in-object tick time reads 0. The same code under Node (`npx tsx apps/server/scripts/bench.ts 20 60`, 20 players and 10 bots) takes p50 0.44 ms, p99 1.6 ms of the 33 ms budget, and at the PRD's 80 players p50 1.3 ms, p99 5.0 ms (max 25 ms). |
+| CPU | 2.6 to 3.5 s per minute with 22 clients (4 to 6% of one core) |
+| Snapshot interval, per client | p50 37 ms, p95 112 ms, p99 145 ms, max 377 ms (n = 255,752; 20 Hz is 50 ms). The spread is the internet path to the edge, not the server, whose loop never gapped past 33 ms at p99. |
+| Bytes per client | p50 4.2 KB/s, max 10.3 KB/s (more mowers in view raises it) |
+| Ping RTT | p50 33 ms, p95 118 ms, max 328 ms |
+| Input to response | from sending a 90° turn to the first snapshot showing the mower turning: p50 127 ms, p95 250 ms, max 413 ms. That is RTT plus the sim's turning inertia plus up to one snapshot. The browser itself turns your own mower at once (client-side prediction; within one frame, see Phase 1). |
+| Inputs | 122,493 received, 122,493 applied, 0 rejected |
+| Browsers | browser A: frame time p50 and p95 16.7 ms (60 fps) the whole run. A tracked B's mower over 25,018 frames: per-frame step p50 0.15, p99 0.45, max 1.06 units; 34 frames (0.14%) stepped more than 5× the median. The largest is about 7 frames' worth of travel: a catch-up after a late snapshot, not a teleport. |
+| Drops | at about 506 s the edge dropped 7 load clients and both browsers at once (1006). All 9 rejoined the same field within seconds. That run exposed the ghost sessions and the Tier 1 restart, both fixed since (above). |
+
+**What only real players can show:** whether 127 ms from turn to seen-turning feels laggy to the person watching you (your own mower turns at once), how often the edge drops sockets on home Wi-Fi and phones, and whether 20 people actually cluster on one field or spread out.
 
 ## Out of scope
 
