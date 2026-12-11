@@ -1,0 +1,232 @@
+import { describe, expect, it } from "vitest";
+import { Host } from "../src/host";
+import { C2S, S2C, MF, R, W, encodeInput, encodeJoin, rle, unrle, ANGLE_Q } from "../src/protocol";
+import { T } from "../src/tuning";
+import { cleanName, NAME_MAX } from "../src/names";
+import { viewWidth, bodyWidth } from "../src/field";
+import { TIERS, ERAS } from "../src/tables";
+import { SEED } from "./helpers";
+
+function host(mode: "classic" | "zen" | "stripes" = "classic") {
+  const inbox = new Map<number, Uint8Array[]>();
+  const h = new Host({ seed: SEED, mode, send: (cid, b) => (inbox.get(cid) ?? inbox.set(cid, []).get(cid)!).push(b) });
+  return { h, inbox };
+}
+const MODE = { classic: 0, zen: 1, stripes: 2 };
+
+/** Pull out the snapshots a client received and decode the mower list. */
+function snapshots(msgs: Uint8Array[]) {
+  const out: { tick: number; me: number; mowers: { id: number; x: number; y: number; mass: number; tier: number; flags: number }[] }[] = [];
+  for (const b of msgs) {
+    const r = new R(b);
+    while (r.left > 0) {
+      const t = r.u8r();
+      if (t === S2C.Snapshot) {
+        const tick = r.u32();
+        const me = r.u16();
+        r.f32(); r.u8r(); r.u32(); r.u8r();
+        const n = r.u16();
+        const mowers = [];
+        for (let i = 0; i < n; i++) {
+          const id = r.u16();
+          const x = r.i32() / 16;
+          const y = r.i32() / 16;
+          r.u16();
+          const mass = r.f32();
+          const tier = r.u8r();
+          const flags = r.u8r();
+          r.u8r(); r.u8r();
+          const cars = r.u8r();
+          for (let c = 0; c < cars; c++) { r.i32(); r.i32(); r.u16(); }
+          mowers.push({ id, x, y, mass, tier, flags });
+        }
+        out.push({ tick, me, mowers });
+        break; // strokes/piles/events follow; not needed here
+      } else if (t === S2C.Info) { r.u16(); r.u8r(); r.u8r(); r.u8r(); r.str(); }
+      else if (t === S2C.Chunk) { r.u8r(); r.i16(); r.i16(); r.u32(); const n = r.u32(); r.bytes(n); }
+      else if (t === S2C.Drop) { r.u8r(); r.i16(); r.i16(); }
+      else break;
+    }
+  }
+  return out;
+}
+
+describe("server host", () => {
+  it("bots fill a field to at least 30 and leave as players join", () => {
+    const { h } = host();
+    const bots = () => [...h.field.mowers.values()].filter((m) => m.bot).length;
+    expect(bots()).toBe(30);
+    for (let i = 1; i <= 12; i++) h.onMessage(i, encodeJoin("p" + i, MODE.classic, 1.6, ""));
+    expect(h.players).toBe(12);
+    expect(bots()).toBe(18);
+    expect(h.field.mowers.size).toBeGreaterThanOrEqual(30);
+    for (let i = 13; i <= 40; i++) h.onMessage(i, encodeJoin("p" + i, MODE.classic, 1.6, ""));
+    expect(bots()).toBe(0);
+    for (let i = 1; i <= 35; i++) h.leave(i);
+    expect(bots()).toBe(25);
+  });
+
+  it("caps a field at 80 players", () => {
+    const { h, inbox } = host();
+    for (let i = 1; i <= 81; i++) h.onMessage(i, encodeJoin("p", MODE.classic, 1.6, ""));
+    expect(h.players).toBe(80);
+    const last = inbox.get(81)![0];
+    expect(last[0]).toBe(S2C.Notice);
+    expect(h.counters.rejected).toBe(1);
+  });
+
+  it("bots wear a thread tag", () => {
+    const { h, inbox } = host();
+    h.onMessage(1, encodeJoin("me", MODE.classic, 1.6, ""));
+    for (let i = 0; i < 30; i++) h.tick();
+    const tags = new Map<number, number>();
+    for (const b of inbox.get(1)!) {
+      const r = new R(b);
+      while (r.left > 0) {
+        const t = r.u8r();
+        if (t === S2C.Info) {
+          const id = r.u16(); r.u8r(); r.u8r();
+          tags.set(id, r.u8r());
+          r.str();
+        } else if (t === S2C.Chunk) { r.u8r(); r.i16(); r.i16(); r.u32(); r.bytes(r.u32()); }
+        else if (t === S2C.Drop) { r.u8r(); r.i16(); r.i16(); }
+        else break;
+      }
+    }
+    const me = snapshots(inbox.get(1)!)[0].me;
+    for (const [id, tag] of tags) expect(tag).toBe(h.field.mowers.get(id)!.bot ? 1 : 0);
+    expect(tags.get(me)).toBe(0);
+    const snap = snapshots(inbox.get(1)!).at(-1)!;
+    for (const m of snap.mowers) expect(!!(m.flags & MF.Bot)).toBe(h.field.mowers.get(m.id)!.bot);
+  });
+
+  it("the sim runs at 30 Hz and each client gets 20 snapshots a second", () => {
+    const { h, inbox } = host();
+    h.onMessage(1, encodeJoin("me", MODE.classic, 1.6, ""));
+    inbox.get(1)!.length = 0;
+    for (let i = 0; i < T.TICK_HZ * 3; i++) h.tick();
+    expect(h.field.now).toBeCloseTo(3);
+    const snaps = snapshots(inbox.get(1)!);
+    expect(snaps.length).toBe(60);
+    const gaps = snaps.slice(1).map((s, i) => s.tick - snaps[i].tick);
+    expect(Math.min(...gaps)).toBe(1);
+    expect(Math.max(...gaps)).toBe(2);
+  });
+
+  it("each player gets only what's in view plus a margin", () => {
+    const { h, inbox } = host("zen");
+    h.onMessage(1, encodeJoin("me", MODE.zen, 1.6, ""));
+    const me = h.field.mowers.get(h.sessions.get(1)!.mowerId)!;
+    const near = h.field.spawn("near", { x: me.x + 5, y: me.y });
+    const far = h.field.spawn("far", { x: me.x + 500, y: me.y });
+    h.tick();
+    h.tick();
+    const snap = snapshots(inbox.get(1)!).at(-1)!;
+    const ids = snap.mowers.map((m) => m.id);
+    expect(ids).toContain(near.id);
+    expect(ids).not.toContain(far.id);
+    const vw = viewWidth(me.mass, me.tier);
+    for (const m of snap.mowers) expect(Math.abs(m.x - me.x)).toBeLessThan(vw * 0.8 + 5);
+  });
+
+  it("never more than ~40,000 tiles on screen, even at Orbit", () => {
+    for (const d of TIERS) {
+      const lo = d.tier === 1 ? T.START_MASS : d.unlock;
+      const hi = TIERS[d.tier]?.unlock ?? lo * 2;
+      for (const mass of [lo, (lo + hi) / 2, hi * 0.999]) {
+        const vw = viewWidth(mass, d.tier);
+        const s = 2 ** d.era; // tiles of the ring that suits this tier
+        const tiles = (vw / s) * (vw / (16 / 9) / s);
+        expect(tiles).toBeLessThanOrEqual(40000);
+        expect(vw).toBeGreaterThan(bodyWidth(mass) * 3);
+      }
+    }
+    expect(ERAS.map((e) => e.sprite)).toEqual([16, 32, 64, 128, 256, 512]);
+  });
+
+  it("clients send only steering and buttons: anything else is refused", () => {
+    const { h } = host();
+    h.onMessage(1, encodeJoin("me", MODE.classic, 1.6, ""));
+    const m = h.field.mowers.get(h.sessions.get(1)!.mowerId)!;
+    const mass = m.mass;
+    const x = m.x;
+    const rej = h.counters.rejected;
+    // An "input" padded with a claimed mass, tier and position.
+    const claim = new W(32).u8w(C2S.Input).u16(0).u8w(255).u8w(0).u8w(0).f32(1e9).u8w(20).f32(5000).f32(5000).done();
+    h.onMessage(1, claim);
+    // Unknown message types (a "set mass" / "set score" / "set tier" that doesn't exist).
+    for (let t = 0; t < 256; t++) if (![C2S.Join, C2S.Input, C2S.Ping, C2S.Leave].includes(t as 1)) h.onMessage(1, new W(16).u8w(t).f32(1e9).u8w(20).done());
+    // Reserved button bits, out-of-range emote, truncated input, a second join.
+    h.onMessage(1, new W(8).u8w(C2S.Input).u16(0).u8w(255).u8w(0xfc).u8w(0).done());
+    h.onMessage(1, new W(8).u8w(C2S.Input).u16(0).u8w(255).u8w(0).u8w(9).done());
+    h.onMessage(1, new Uint8Array([C2S.Input, 1, 2]));
+    h.onMessage(1, encodeJoin("again", MODE.classic, 1.6, ""));
+    // Input from a socket that never joined.
+    h.onMessage(99, encodeInput(0, 1, 0, 0));
+    h.onMessage(1, new Uint8Array(0));
+    expect(h.counters.rejected - rej).toBe(1 + 252 + 3 + 1 + 1 + 1);
+    expect(m.mass).toBe(mass);
+    expect(m.x).toBe(x);
+    expect(m.tier).toBe(1);
+    expect(h.players).toBe(1);
+    // A real input only steers.
+    h.onMessage(1, encodeInput(1.0, 1, 0, 0));
+    expect(m.input.angle).toBeCloseTo(1.0, 3);
+    expect(m.input.throttle).toBe(1);
+    expect(m.mass).toBe(mass);
+  });
+
+  it("joins for the wrong mode are refused, and input is rate-limited", () => {
+    const { h } = host("zen");
+    h.onMessage(1, encodeJoin("me", MODE.classic, 1.6, ""));
+    expect(h.players).toBe(0);
+    h.onMessage(1, encodeJoin("me", MODE.zen, 1.6, ""));
+    expect(h.players).toBe(1);
+    const rej = h.counters.rejected;
+    for (let i = 0; i < 100; i++) h.onMessage(1, encodeInput(i / 100, 1, 0, 0));
+    expect(h.counters.rejected - rej).toBe(100 - 40);
+  });
+
+  it("zen refuses a mow", () => {
+    const { h } = host("zen");
+    const a = h.field.spawn("big", { x: 300, y: 0, mass: 5000, shieldUntil: 0 });
+    const b = h.field.spawn("small", { x: 300.5, y: 0, mass: 30, shieldUntil: 0 });
+    for (let i = 0; i < 10; i++) h.tick();
+    expect(h.field.mowers.get(b.id)!.spawnedAt).toBe(0);
+    expect(a.mass).toBeLessThan(5100);
+  });
+
+  it("names: capped, cleaned, and refused names become mower names", () => {
+    expect([...cleanName("A very long name that goes on", 1)].length).toBeLessThanOrEqual(NAME_MAX);
+    expect(cleanName("  Sam\u200b\u202e  ", 1)).toBe("Sam");
+    const fallback = cleanName("fuck you", 3);
+    expect(fallback).not.toMatch(/fuck/i);
+    expect(fallback).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+    expect(cleanName("f.u.c.k", 3)).not.toMatch(/f\.u/);
+    expect(cleanName("", 9)).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+    expect(cleanName("Scunthorpe", 1)).toBe("Scunthorpe");
+    expect(cleanName("Grassington", 1)).toBe("Grassington");
+    const { h } = host();
+    h.onMessage(1, encodeJoin("n1gger", MODE.classic, 1.6, ""));
+    expect(h.field.mowers.get(h.sessions.get(1)!.mowerId)!.name).not.toMatch(/n1g/i);
+  });
+
+  it("chunk snapshots survive RLE", () => {
+    const a = new Uint8Array(64 * 64 * 3);
+    for (let i = 0; i < 500; i++) a[(i * 37) % a.length] = (i * 13) & 255;
+    const z = rle(a);
+    expect(z.length).toBeLessThan(a.length / 2);
+    expect(unrle(z, a.length)).toEqual(a);
+    expect(ANGLE_Q).toBeGreaterThan(0);
+  });
+
+  it("health reports counters", () => {
+    const { h } = host();
+    h.onMessage(1, encodeJoin("me", MODE.classic, 1.6, ""));
+    h.onMessage(1, new Uint8Array([200]));
+    for (let i = 0; i < 30; i++) h.tick();
+    const s = h.health();
+    expect(s).toMatchObject({ players: 1, bots: 29, packetsReceived: 2, rejected: 1, applied: 1 });
+    expect(s.tickMsP99).toBeGreaterThan(0);
+  });
+});
