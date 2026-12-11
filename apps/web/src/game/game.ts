@@ -158,6 +158,7 @@ export class Game {
     if (gl) {
       try {
         this.lawn = new Lawn(this.lawnCanvas, 0, this.mirror.tiles);
+        this.lawn.lines = this.mirror.lines;
         this.lawn.dpr = dpr;
       } catch (e) {
         this.hooks.fatal(String(e));
@@ -204,6 +205,7 @@ export class Game {
       if (!welcomed && this.mirror.welcomed) {
         welcomed = true;
         this.lawn?.reset(this.mirror.seed, this.mirror.tiles);
+        if (this.lawn) this.lawn.lines = this.mirror.lines;
         this.cam.v = 0;
       }
     };

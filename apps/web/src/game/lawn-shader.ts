@@ -13,6 +13,7 @@ precision highp int;
 precision highp usampler2D;
 
 uniform usampler2D uState;
+uniform usampler2D uLine;  // per texel: stroke-line offset, half-width (x16); 0 = unknown
 uniform vec2 uRes;       // drawing buffer px
 uniform vec2 uCam;       // world point at the screen centre
 uniform float uWpp;      // world units per drawing-buffer px
@@ -109,6 +110,8 @@ St smoothState(vec2 p, float edgeNoise, float edgeW) {
     float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
     int cls; float cover, fd, grow, tone; vec2 dir;
     texel(i0 + o, cls, cover, fd, grow, dir, tone);
+    // Tiles with a stroke line are drawn by cutAt; this blend covers the rest.
+    if (texelFetch(uLine, (i0 + o) & ivec2(511), 0).g != 0u) cover = 0.0;
     if (cls >= 8) {
       r.feat += w;
       if (w > bestF) { bestF = w; r.fcls = cls; }
@@ -126,6 +129,61 @@ St smoothState(vec2 p, float edgeNoise, float edgeW) {
   r.tone = cov > 1e-4 ? smoothstep(0.5 - edgeW, 0.5 + edgeW, r.tone * ic) : 0.5;
   r.mowed = edge * fade * ic;
   r.grow = mix(1.0, growM * ic, edge);
+  return r;
+}
+
+// Cut edges that follow the mower's real path. Each cut tile carries the line
+// of the stroke that last cut it (ClientMirror.lines); the union of short
+// capsules along those lines over the 3x3 tiles around this point is the swept
+// deck itself, so a diagonal pass has a straight edge and a circle a round one,
+// whatever the tile grid. A newer cut lies over an older one: the newest
+// covering stroke sets the tone, the next older fills in under its soft edge.
+struct Cut { float cov; float m; float grow; float tone; vec2 dir; };
+
+Cut cutAt(vec2 p, float aaw) {
+  float S = uTexel;
+  uint a0 = texelFetch(uState, ivec2(floor(p / S)) & ivec2(511), 0).a;
+  float s0 = max(S, exp2(float((a0 >> 4u) & 7u)));
+  vec2 c0 = (floor(p / s0) + 0.5) * s0;
+  float nAge = 1e9, nc = 0.0, nf = 0.0, ng = 1.0, nt = 0.5;
+  float uc = 0.0, uf = 0.0, ug = 1.0, ut = 0.5;
+  vec2 nd = vec2(0.0), ud = vec2(0.0);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    ivec2 ti = ivec2(floor((c0 + vec2(i, j) * s0) / S));
+    uvec2 L = texelFetch(uLine, ti & ivec2(511), 0).rg;
+    if (L.y == 0u) continue;
+    int cls; float cover, fd, grow, tone; vec2 dir;
+    texel(ti, cls, cover, fd, grow, dir, tone);
+    if (cover < 0.5) continue;
+    uvec4 v = texelFetch(uState, ti & ivec2(511), 0);
+    float s = exp2(float((v.a >> 4u) & 7u));
+    vec2 tc = (floor((vec2(ti) + 0.5) * S / s) + 0.5) * s;
+    float rr = float(L.y) / 16.0 * s;
+    float off = (float(L.x) - 128.0) / 127.0 * rr;
+    vec2 q = p - tc;
+    float al = dot(q, dir);
+    float pe = dot(q, vec2(-dir.y, dir.x)) - off;
+    float hl = 0.6 * s;
+    float cv = smoothstep(rr + aaw, rr - aaw, length(vec2(al - clamp(al, -hl, hl), pe)));
+    if (cv <= 0.0) continue;
+    float age = mod(uNowQ - float(v.r | (v.g << 8u)) + 65536.0, 65536.0);
+    if (age < nAge - 0.5) {
+      if (nc > uc) { uc = nc; uf = nf; ug = ng; ut = nt; ud = nd; }
+      nAge = age; nc = cv; nf = fd; ng = grow; nt = tone; nd = dir;
+    } else if (age <= nAge + 0.5) {
+      if (cv > nc) { nc = cv; nf = fd; ng = grow; nt = tone; nd = dir; }
+    } else if (cv > uc) {
+      uc = cv; uf = fd; ug = grow; ut = tone; ud = dir;
+    }
+  }
+  Cut r;
+  float wu = (1.0 - nc) * uc;
+  r.cov = nc + wu;
+  float iw = 1.0 / max(r.cov, 1e-4);
+  r.m = nc * nf + wu * uf;
+  r.tone = r.cov > 0.0 ? (nc * nt + wu * ut) * iw : 0.5;
+  r.grow = (nc * ng + wu * ug) * iw;
+  r.dir = nc >= wu ? nd : ud;
   return r;
 }
 
@@ -349,6 +407,13 @@ void main() {
   float edgeW = clamp(lw / uTexel, 0.01, 0.25);
   float en = (vnoise(p / (c * 1.3)) - 0.5) * 0.06;
   St g = smoothState(p + warp, en, edgeW);
+  Cut ct = cutAt(p + warp, lw * 0.6);
+  if (ct.cov > 0.0) {
+    g.tone = g.mowed > 0.0 ? mix(g.tone, ct.tone, ct.cov) : ct.tone;
+    g.mowed = ct.m + (1.0 - ct.cov) * g.mowed;
+    g.grow = mix(g.grow, ct.grow, ct.cov);
+    if (ct.cov > 0.5) g.dir = ct.dir;
+  }
   vec2 pw = vec2(fbm(p / (uTexel * 2.6) + 3.0), fbm(p / (uTexel * 2.6) + 17.0)) - 0.5;
   palAt(p + pw * uTexel * 5.0, g);
 
@@ -366,7 +431,10 @@ void main() {
   vec3 tallC = ramp(g.lo, g.mid, g.hi, k);
   // Mown grass is the same turf, lighter and yellower: further up the ramp.
   // Two tones, set by mow direction.
-  vec3 cutC = ramp(g.lo, g.mid, g.hi, k + mix(0.06, 0.21, g.tone));
+  // Both sit clearly above the uncut turf and both are warm (yellower, less
+  // blue); B is the lighter, warmer one, so the pair reads as two-tone stripes.
+  vec3 cutC = ramp(g.lo, g.mid, g.hi, k + mix(0.11, 0.22, g.tone));
+  cutC *= mix(vec3(1.0, 1.0, 0.9), vec3(1.035, 1.0, 0.8), g.tone);
   vec3 baseC = mix(tallC, cutC, m);
 
   float featA = 0.0;

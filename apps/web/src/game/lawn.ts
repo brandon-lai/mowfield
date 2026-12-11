@@ -49,6 +49,11 @@ export class Lawn {
   private tex!: WebGLTexture;
   private u: Record<string, WebGLUniformLocation | null> = {};
   private cpu = new Uint8Array(N * N * 4);
+  private texL!: WebGLTexture;
+  /** Per texel: stroke-line offset and half-width of the tile it samples (0 = unknown). */
+  private cpuL = new Uint8Array(N * N * 2);
+  /** The mirror's stroke-line records (ClientMirror.lines). */
+  lines: Map<number, Uint8Array> = new Map();
   private kl = -1;
   /** Texel index range currently filled, inclusive. */
   private win = { x0: 0, y0: 0, x1: -1, y1: -1 };
@@ -93,7 +98,7 @@ export class Lawn {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["uState", "uRes", "uCam", "uWpp", "uTexel", "uNowQ", "uTime", "uWind", "uBladePx", "uViewW", "uBounds", "uDark", "uPage", "uRegrow", "uTiltC", "uTiltB"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["uState", "uRes", "uCam", "uWpp", "uTexel", "uNowQ", "uTime", "uWind", "uBladePx", "uViewW", "uBounds", "uDark", "uPage", "uRegrow", "uTiltC", "uTiltB", "uLine"]) this.u[n] = gl.getUniformLocation(p, n);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -107,6 +112,14 @@ export class Lawn {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.uniform1i(this.u.uState, 0);
+    this.texL = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.texL);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG8UI, N, N);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.uniform1i(this.u.uLine, 1);
+    gl.activeTexture(gl.TEXTURE0);
   }
 
   /** New field (a new seed or a fresh tile store): forget everything. */
@@ -139,6 +152,21 @@ export class Lawn {
       d[o] = 0;
       d[o + 1] = 0;
       d[o + 2] = 0;
+    }
+    // The tile's stroke line, if the record is still for its current cut and
+    // the texel is no coarser than the tile (the shader needs the tile centre).
+    const ol = o >> 1;
+    this.cpuL[ol] = 0;
+    this.cpuL[ol + 1] = 0;
+    if (s >= S && d[o + 2] & 0x80) {
+      const L = this.lines.get(chunkKey(k, cx, cy));
+      if (L) {
+        const j = ((ty - cy * CHUNK) * CHUNK + (tx - cx * CHUNK)) * 4;
+        if (L[j + 1] && L[j + 2] === d[o] && L[j + 3] === d[o + 1]) {
+          this.cpuL[ol] = L[j];
+          this.cpuL[ol + 1] = L[j + 1];
+        }
+      }
     }
     this.markDirty(ix & (N - 1), iy & (N - 1));
   }
@@ -258,6 +286,10 @@ export class Lawn {
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, D.u0);
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, D.v0);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, D.u0, D.v0, D.u1 - D.u0 + 1, D.v1 - D.v0 + 1, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, this.cpu);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.texL);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, D.u0, D.v0, D.u1 - D.u0 + 1, D.v1 - D.v0 + 1, gl.RG_INTEGER, gl.UNSIGNED_BYTE, this.cpuL);
+    gl.activeTexture(gl.TEXTURE0);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);

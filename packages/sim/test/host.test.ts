@@ -287,6 +287,52 @@ describe("client mirror", () => {
     expect(c.board.length).toBeGreaterThan(0);
     expect(c.tilesCut).toBe(h.field.mowers.get(c.myId)!.tilesCut);
   });
+  it("records each cut tile's stroke line, so a diagonal pass renders as one straight band", async () => {
+    const { ClientMirror } = await import("../src/client");
+    const { CHUNK } = await import("../src/world");
+    const c = new ClientMirror(() => 0);
+    const h = new Host({ seed: SEED, mode: "zen", send: (_cid, b) => c.onMessage(b) });
+    h.onMessage(1, encodeJoin("me", MODE.zen, 1.6, ""));
+    const A = Math.PI / 4;
+    h.onMessage(1, encodeInput(A, 1, 0, 0));
+    for (let i = 0; i < 45; i++) h.tick(); // settle the turn
+    const me = h.field.mowers.get(c.myId)!;
+    const p0 = { x: me.x, y: me.y };
+    const t0 = Math.round(h.field.now * 10) & 0xffff;
+    for (let i = 0; i < 300; i++) h.tick();
+    const ux = Math.cos(A), uy = Math.sin(A);
+    let checked = 0;
+    let worst = 0;
+    for (const [key, L] of c.lines) {
+      const k = Math.floor(key / 4294967296);
+      const cx = Math.floor((key % 4294967296) / 65536) - 32768;
+      const cy = (key % 65536) - 32768;
+      const s = 1 << k;
+      for (let i = 0; i < CHUNK * CHUNK; i++) {
+        const o = i * 4;
+        if (!L[o + 1]) continue;
+        const t = L[o + 2] | (L[o + 3] << 8);
+        if (((t - t0 + 65536) % 65536) > 100) continue;
+        const tcx = (cx * CHUNK + (i % CHUNK) + 0.5) * s;
+        const tcy = (cy * CHUNK + Math.floor(i / CHUNK) + 0.5) * s;
+        const dir = h.field.tiles.dir(k, cx * CHUNK + (i % CHUNK), cy * CHUNK + Math.floor(i / CHUNK));
+        const a = (dir / 128) * Math.PI * 2;
+        const r = (L[o + 1] / 16) * s;
+        const off = ((L[o] - 128) / 127) * r;
+        // The recorded centre line, at the tile, against the true path line.
+        const lx = tcx - Math.sin(a) * off - p0.x;
+        const ly = tcy + Math.cos(a) * off - p0.y;
+        if (lx * ux + ly * uy < 0) continue;
+        const dist = Math.abs(lx * -uy + ly * ux);
+        if (dist > 2) continue; // another mower's cut
+        checked++;
+        worst = Math.max(worst, dist);
+        expect(r).toBeCloseTo(TIERS[0].deck / 2, 1);
+      }
+    }
+    expect(checked).toBeGreaterThan(12);
+    expect(worst).toBeLessThan(0.08);
+  });
   it("every leaderboard row keeps its name after that mower leaves view", async () => {
     const { ClientMirror } = await import("../src/client");
     const c = new ClientMirror(() => 0);

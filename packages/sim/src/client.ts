@@ -1,5 +1,5 @@
 import { S2C, R, unrle, ANGLE_Q, MF } from "./protocol";
-import { TileStore } from "./tiles";
+import { TileStore, dirAngle, quantTime } from "./tiles";
 import { rasterRing, rasterStroke } from "./raster";
 import { classAtTile, isGrass, CHUNK } from "./world";
 import { canCut, stageFactor } from "./field";
@@ -98,6 +98,13 @@ export class ClientMirror {
   snapshots = 0;
   /** Server time each mirrored chunk was captured at; older strokes are already in it. */
   private chunkAt = new Map<number, number>();
+  /**
+   * Client-only, for the renderer: the exact line of the stroke that last cut
+   * each tile (4 bytes: offset, half-width, mow time u16; the angle is the
+   * tile's own mow direction), so cut edges can follow the mower's real path instead of the tile grid. A record
+   * counts only while its time still equals the tile's mow time.
+   */
+  lines = new Map<number, Uint8Array>();
 
   constructor(private clock: () => number = () => performance.now()) {}
 
@@ -132,6 +139,7 @@ export class ClientMirror {
           this.welcomed = true;
           this.tiles = new TileStore();
           this.chunkAt.clear();
+          this.lines.clear();
           this.mowers.clear();
           this.infos.clear();
           break;
@@ -319,6 +327,7 @@ export class ClientMirror {
       const cls = classAtTile(seed, k, tx, ty);
       if (!isGrass(cls) || !canCut(cls, tier)) return;
       const prev = this.tiles.mow(k, tx, ty, now, dir);
+      if (kind === 0) this.recordLine(k, tx, ty, cx, cy, now, dir, x0, y0, w);
       if (mine && stageFactor(prev, GRASSES[cls].regrow) > 0) {
         tally.byGrass[cls]++;
         tally.ring = k;
@@ -327,6 +336,28 @@ export class ClientMirror {
     };
     if (kind === 0) rasterStroke(x0, y0, x1, y1, w, visit);
     else rasterRing(x0, y0, x1, y1, visit);
+  }
+
+  private recordLine(k: number, tx: number, ty: number, cx: number, cy: number, now: number, dir: number, x0: number, y0: number, w: number) {
+    const key = k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768);
+    let L = this.lines.get(key);
+    if (!L) {
+      // Keep records for chunks that scroll out of view, within a cap.
+      if (this.lines.size >= 256) this.lines.delete(this.lines.keys().next().value!);
+      L = new Uint8Array(CHUNK * CHUNK * 4);
+      this.lines.set(key, L);
+    }
+    const s = 1 << k;
+    const a = dirAngle(dir);
+    // Signed distance of the stroke's centre line from the tile centre, in tiles.
+    const off = ((x0 - (tx + 0.5) * s) * -Math.sin(a) + (y0 - (ty + 0.5) * s) * Math.cos(a)) / s;
+    const r = w / 2 / s;
+    const o = ((ty - cy * CHUNK) * CHUNK + (tx - cx * CHUNK)) * 4;
+    const t = quantTime(now);
+    L[o] = Math.round(Math.max(-1, Math.min(1, off / r)) * 127) + 128;
+    L[o + 1] = Math.min(255, Math.max(1, Math.round(r * 16)));
+    L[o + 2] = t & 0xff;
+    L[o + 3] = t >> 8;
   }
 
   /** Interpolated state of a mower at server time t. */
