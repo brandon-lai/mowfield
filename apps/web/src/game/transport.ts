@@ -47,6 +47,11 @@ export class LocalTransport implements Transport {
     this.w.postMessage({ t: "pause", paused: p });
   }
 
+  /** Dev builds only (the worker ignores it otherwise): set my mass or position. */
+  debug(o: { mass?: number; x?: number; y?: number }) {
+    this.w.postMessage({ t: "debug", ...o });
+  }
+
   requestHealth() {
     this.w.postMessage({ t: "health" });
   }

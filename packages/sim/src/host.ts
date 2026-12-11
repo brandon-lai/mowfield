@@ -213,6 +213,8 @@ export class Host {
     const all = [...this.field.mowers.values()].sort((a, b) => b.mass - a.mass);
     for (const s of this.sessions.values()) {
       const w = new W(256);
+      // Forget mowers that left, so a recycled id gets its new name.
+      for (const id of s.known) if (!this.field.mowers.has(id)) s.known.delete(id);
       for (const m of top) if (!s.known.has(m.id)) this.info(s, m, w);
       w.u8w(S2C.Board).u8w(top.length);
       for (const m of top) w.u16(m.id).f32(m.mass).u8w(m.tier);

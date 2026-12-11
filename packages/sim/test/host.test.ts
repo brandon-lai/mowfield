@@ -261,4 +261,15 @@ describe("client mirror", () => {
     expect(c.board.length).toBeGreaterThan(0);
     expect(c.tilesCut).toBe(h.field.mowers.get(c.myId)!.tilesCut);
   });
+  it("every leaderboard row keeps its name after that mower leaves view", async () => {
+    const { ClientMirror } = await import("../src/client");
+    const c = new ClientMirror(() => 0);
+    const h = new Host({ seed: SEED, mode: "classic", send: (_cid, b) => c.onMessage(b) });
+    h.onMessage(1, encodeJoin("me", MODE.classic, 1.6, ""));
+    for (let i = 0; i < 30 * 20; i++) h.tick();
+    expect(c.board.length).toBeGreaterThan(5);
+    const outOfView = c.board.filter((r) => !c.mowers.has(r.id));
+    expect(outOfView.length).toBeGreaterThan(0);
+    for (const r of c.board) expect(c.infos.get(r.id)?.name).toBe(h.field.mowers.get(r.id)!.name);
+  });
 });

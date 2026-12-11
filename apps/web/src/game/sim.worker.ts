@@ -6,7 +6,7 @@ import { Host, type Mode } from "@mowfield/sim";
 // binary protocol it would use over a WebSocket.
 
 type Start = { t: "start"; seed: number; mode: Mode; bounds?: { w: number; h: number } | null; botMin?: number; maxBotTier?: number; demo?: boolean; warm?: number };
-type Msg = Start | { t: "msg"; data: ArrayBuffer } | { t: "stop" } | { t: "pause"; paused: boolean } | { t: "health" };
+type Msg = Start | { t: "msg"; data: ArrayBuffer } | { t: "stop" } | { t: "pause"; paused: boolean } | { t: "health" } | { t: "debug"; mass?: number; x?: number; y?: number };
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 let host: Host | null = null;
@@ -115,6 +115,17 @@ scope.onmessage = (e: MessageEvent<Msg>) => {
     }
   } else if (m.t === "pause") {
     paused = m.paused;
+  } else if (m.t === "debug") {
+    // Dev builds only: jump my mower's mass or position for captures and tests.
+    if (!import.meta.env.DEV || !host) return;
+    const s = host.sessions.get(CID);
+    const me = s && host.field.mowers.get(s.mowerId);
+    if (!me) return;
+    if (m.mass) me.mass = m.mass;
+    if (m.x !== undefined && m.y !== undefined) {
+      me.x = me.sx = m.x;
+      me.y = me.sy = m.y;
+    }
   } else if (m.t === "health") {
     scope.postMessage({ health: host?.health() ?? null });
   } else if (m.t === "stop") {

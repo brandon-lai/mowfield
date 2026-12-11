@@ -138,7 +138,7 @@ St smoothState(vec2 p, float edgeNoise, float edgeW) {
 void grassPal(int c, out vec3 lo, out vec3 mid, out vec3 hi, out float len) {
   lo = vec3(0.155, 0.405, 0.150); mid = vec3(0.400, 0.640, 0.160); hi = vec3(0.610, 0.790, 0.190); len = 1.0;
   if (c == 0) { // clover: cooler, rounder, shorter
-    lo = vec3(0.14, 0.37, 0.17); mid = vec3(0.30, 0.53, 0.20); hi = vec3(0.50, 0.67, 0.25); len = 0.8;
+    lo = vec3(0.140, 0.400, 0.190); mid = vec3(0.360, 0.625, 0.230); hi = vec3(0.560, 0.775, 0.300); len = 0.8;
   } else if (c == 2) { // tall grass: deeper and longer
     lo = vec3(0.11, 0.30, 0.11); mid = vec3(0.25, 0.45, 0.12); hi = vec3(0.45, 0.60, 0.15); len = 1.3;
   } else if (c == 3) { // wildflowers: meadow green

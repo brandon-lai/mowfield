@@ -280,7 +280,12 @@ export class Field {
   }
 
   allocId() {
-    return this.nextId++;
+    // Ids travel as u16; a long-lived field wraps and skips ids still in use.
+    for (;;) {
+      const id = this.nextId;
+      this.nextId = id >= 65535 ? 1 : id + 1;
+      if (!this.mowers.has(id)) return id;
+    }
   }
 
   spawn(name: string, opts: Partial<Mower> = {}): Mower {

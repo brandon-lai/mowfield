@@ -284,7 +284,7 @@ export class Game {
     const t0 = performance.now();
     const prevAngle = this.input.intent.angle;
     this.input.update(now);
-    if (this.phase === "play" && Math.abs(wrapAngle(this.input.intent.angle - prevAngle)) > 0.05 && !this.pendingTurn) this.pendingTurn = { at: now, angle: this.input.intent.angle };
+    if (this.phase === "play" && Math.abs(wrapAngle(this.input.intent.angle - prevAngle)) > 0.05 && !this.pendingTurn) this.pendingTurn = { at: Math.min(now, this.input.lastSteerAt || now), angle: this.input.intent.angle };
 
     const prevH = this.pred.h;
     const me = this.predict(dt);
@@ -362,7 +362,7 @@ export class Game {
           this.actors.puff(e.x, e.y, bodyWidth(e.mass) * 1.4, 12, 0xbcd58a, this.prefs.reduced);
           if (mine && this.phase === "play") {
             sound.fwump();
-            this.mowedBy = M.mowers.get(e.by)?.name ?? "a bigger mower";
+            this.mowedBy = M.infos.get(e.by)?.name || "a bigger mower";
             this.mowedAt = performance.now();
           } else if (e.by === M.myId) sound.tick(900, 0.05);
           break;
@@ -392,7 +392,7 @@ export class Game {
     const mine = M.me();
     const nowMs = performance.now();
     const board = M.board.map((r) => {
-      const m = M.mowers.get(r.id);
+      const m = M.infos.get(r.id);
       return { id: r.id, name: m?.name || "Mower", mass: r.mass, tier: r.tier, me: r.id === M.myId, bot: !!m?.bot };
     });
     const mass = me?.mass ?? 0;

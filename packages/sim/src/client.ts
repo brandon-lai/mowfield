@@ -73,6 +73,8 @@ export class ClientMirror {
   tick = 0;
   tiles = new TileStore();
   mowers = new Map<number, MowerView>();
+  /** Names and colours from Info messages. The server sends each once, so they outlive a mower leaving view. */
+  infos = new Map<number, { name: string; color: number; stars: number; bot: boolean }>();
   piles: { id: number; x: number; y: number; mass: number }[] = [];
   board: BoardRow[] = [];
   rank = 0;
@@ -131,6 +133,7 @@ export class ClientMirror {
           this.tiles = new TileStore();
           this.chunkAt.clear();
           this.mowers.clear();
+          this.infos.clear();
           break;
         }
         case S2C.Info: {
@@ -139,9 +142,9 @@ export class ClientMirror {
           const stars = r.u8r();
           const bot = r.u8r() === 1;
           const name = r.str();
+          this.infos.set(id, { name, color, stars, bot });
           const m = this.mowers.get(id);
           if (m) Object.assign(m, { name, color, stars, bot });
-          else this.mowers.set(id, { id, name, color, stars, bot, samples: [], lastSeen: 0 });
           break;
         }
         case S2C.Chunk: {
@@ -220,7 +223,8 @@ export class ClientMirror {
       for (let c = 0; c < nc; c++) cars.push({ x: r.i32() / 16, y: r.i32() / 16, h: r.u16() / ANGLE_Q });
       let m = this.mowers.get(id);
       if (!m) {
-        m = { id, name: "", color: 0, stars: 0, bot: !!(flags & MF.Bot), samples: [], lastSeen: 0 };
+        const inf = this.infos.get(id);
+        m = { id, name: inf?.name ?? "", color: inf?.color ?? 0, stars: inf?.stars ?? 0, bot: inf?.bot ?? !!(flags & MF.Bot), samples: [], lastSeen: 0 };
         this.mowers.set(id, m);
       }
       const prev = m.samples[m.samples.length - 1];

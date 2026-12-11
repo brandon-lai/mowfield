@@ -37,6 +37,8 @@ export class Input {
   enabled = false;
   touchMode = false;
   sent = 0;
+  /** Event time of the last steering input, for the input-to-turn measurement. */
+  lastSteerAt = 0;
   private buttons = 0;
   private emote = 0;
   private last = { a: -1, t: -1 };
@@ -61,6 +63,7 @@ export class Input {
         this.touchMode = false;
         this.mouse = { x: e.clientX, y: e.clientY };
       } else this.touchMove(e);
+      this.lastSteerAt = e.timeStamp;
     });
     on(el, "pointerdown", (e: PointerEvent) => {
       if (e.pointerType === "mouse") {

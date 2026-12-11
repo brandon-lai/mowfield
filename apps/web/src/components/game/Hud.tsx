@@ -119,11 +119,11 @@ export function Hud({
       {evo && !hud.mowedBy && <EvolutionCard tier={evo} />}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3 sm:p-4">
-        <div className="hidden w-48 lg:block" aria-hidden={touch}>
+        <div className="hidden w-56 lg:block" aria-hidden={touch}>
           {!touch && (
-            <ul className="grid gap-1 text-sm text-muted-foreground">
-              <li className={cn(hud.burstLocked && "opacity-60")}>
-                <Kbd>Space</Kbd> burst{hud.burstLocked && <span> · locked until Tier 4</span>}
+            <ul className="card-float grid w-fit gap-1.5 px-3 py-2.5 text-sm whitespace-nowrap">
+              <li>
+                <Kbd>Space</Kbd> burst{hud.burstLocked && <span className="text-muted-foreground"> · from Tier 4</span>}
               </li>
               <li><Kbd>W</Kbd> eject</li>
               <li><Kbd>1</Kbd><Kbd>2</Kbd><Kbd>3</Kbd> emotes</li>
