@@ -2,6 +2,7 @@ import type { Env } from "./env";
 import { FIELD_RE, ANON_RE, cors, isAdmin, json } from "./guard";
 import { ONLINE_MODES, type OnlineMode } from "./match";
 import * as api from "./api";
+import { ogImage, sharePage } from "./share";
 
 export { FieldDO } from "./field";
 export { RegistryDO } from "./registry";
@@ -23,7 +24,7 @@ async function health(env: Env) {
   return json({ sha: env.GIT_SHA, fields: fields.length, players: fields.reduce((a, f) => a + ((f as { players?: number }).players ?? 0), 0), detail: fields });
 }
 
-async function route(req: Request, env: Env): Promise<Response> {
+async function route(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(req.url);
   const p = url.pathname;
   const m = req.method;
@@ -51,6 +52,11 @@ async function route(req: Request, env: Env): Promise<Response> {
     const r = await registry(env).fetch(`https://registry/match?${q}`);
     return json(await r.json(), r.status);
   }
+
+  const og = /^\/og\/([a-z0-9]{8})\.png$/.exec(p);
+  if (og && m === "GET") return ogImage(req, env, og[1], ctx);
+  const share = /^\/g\/([a-z0-9]{8})$/.exec(p);
+  if (share && m === "GET") return sharePage(req, env, share[1]);
 
   if (p === "/api/boards" && m === "GET") return api.boards(env, url);
   if (p === "/api/events" && m === "POST") return api.eventsPost(req, env);
@@ -80,12 +86,12 @@ async function route(req: Request, env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const isAdminRoute = new URL(req.url).pathname.startsWith("/api/admin/");
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: isAdminRoute ? new Headers() : cors(req, env) });
     let res: Response;
     try {
-      res = await route(req, env);
+      res = await route(req, env, ctx);
     } catch (e) {
       console.error("route", (e as Error).message);
       res = json({ error: "server error" }, 500);
