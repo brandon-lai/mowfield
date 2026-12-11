@@ -206,8 +206,9 @@ export function encodeInput(angle: number, throttle: number, buttons: number, em
   return new W(8).u8w(C2S.Input).u16(a).u8w(Math.round(Math.max(0, Math.min(1, throttle)) * 255)).u8w(buttons).u8w(emote).done();
 }
 
-export function encodeJoin(name: string, mode: number, aspect: number, token: string) {
-  return new W(64).u8w(C2S.Join).u8w(mode).u16(Math.round(aspect * 1000)).str(name).str(token).done();
+/** `near`: the mower id of the friend whose party link this is, to spawn beside them (0 = anywhere). */
+export function encodeJoin(name: string, mode: number, aspect: number, token: string, near = 0) {
+  return new W(64).u8w(C2S.Join).u8w(mode).u16(Math.round(aspect * 1000)).str(name).str(token).u16(near).done();
 }
 
 export function encodePing(t: number) {

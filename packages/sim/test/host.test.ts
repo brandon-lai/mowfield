@@ -67,6 +67,21 @@ describe("server host", () => {
     expect(bots()).toBe(25);
   });
 
+  it("a party-link joiner spawns beside the friend, never beside a bot", () => {
+    const { h } = host();
+    const find = (n: string) => [...h.field.mowers.values()].find((m) => m.name === n)!;
+    h.onMessage(1, encodeJoin("Ann", MODE.classic, 1.6, ""));
+    const ann = find("Ann");
+    h.onMessage(2, encodeJoin("Bea", MODE.classic, 1.6, "", ann.id));
+    const d = Math.hypot(find("Bea").x - ann.x, find("Bea").y - ann.y);
+    expect(d).toBeGreaterThan(T.PARTY_SPAWN_DIST);
+    expect(d).toBeLessThan(viewWidth(T.START_MASS, 1) / 2);
+    const bot = [...h.field.mowers.values()].filter((m) => m.bot).pop()!;
+    const [bx, by, br] = [bot.x, bot.y, bodyWidth(bot.mass)];
+    h.onMessage(3, encodeJoin("Cid", MODE.classic, 1.6, "", bot.id));
+    expect(Math.hypot(find("Cid").x - bx, find("Cid").y - by)).toBeGreaterThan(T.PARTY_SPAWN_DIST * 1.5 + br + 1);
+  });
+
   it("names are unique per field, for bots and for players who pick the same name", () => {
     const { h } = host();
     // Churn bots through several balance cycles so the name hash has many chances to clash.

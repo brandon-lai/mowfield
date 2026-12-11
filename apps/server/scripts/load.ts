@@ -67,7 +67,7 @@ async function client(i: number, stat: Stat) {
   ws.onclose = (e) => {
     if (!ending) stat.closed = e.reason || String(e.code);
   };
-  ws.send(encodeJoin(`Load ${i}`, 0, 1600, ""));
+  ws.send(encodeJoin(`Load ${i}`, 0, 1.6, ""));
   stat.joinedAt = performance.now();
   const iv = setInterval(() => {
     const now = performance.now();

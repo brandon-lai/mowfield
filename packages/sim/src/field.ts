@@ -2,7 +2,7 @@ import { ERAS, GRASSES, MAX_TIER, MODES, type Mode, TIERS, tierDef, tierForMass,
 import { T } from "./tuning";
 import { TileStore, quantDir } from "./tiles";
 import { rasterRing, rasterStroke, q16 } from "./raster";
-import { PLAIN_SEED, classAt, classAtTile, isGrass, obstaclesInBox, ringAt, SOLID, spawnPoint, type Obstacle, ObstacleKind } from "./world";
+import { PLAIN_SEED, classAt, classAtTile, isGrass, obstaclesInBox, ringAt, SOLID, spawnNear, spawnPoint, type Obstacle, ObstacleKind } from "./world";
 import { mulberry32 } from "./rng";
 import { NAME_MAX } from "./names";
 
@@ -306,8 +306,12 @@ export class Field {
     }
   }
 
-  spawn(name: string, opts: Partial<Mower> = {}): Mower {
-    const p = this.bounds ? { x: 0, y: this.bounds.h * 0.3 } : spawnPoint(this.seed, this.spawnN++, 0);
+  /** `near`: a player mower to spawn beside (a party link's friend); bots are never a target. */
+  spawn(name: string, opts: Partial<Mower> = {}, near = 0): Mower {
+    const f = near ? this.mowers.get(near) : undefined;
+    const p = this.bounds
+      ? { x: 0, y: this.bounds.h * 0.3 }
+      : ((f && !f.bot ? spawnNear(this.seed, this.spawnN++, f.x, f.y, T.PARTY_SPAWN_DIST + bodyWidth(f.mass)) : null) ?? spawnPoint(this.seed, this.spawnN++, 0));
     const id = opts.id ?? this.allocId();
     const m: Mower = {
       id,

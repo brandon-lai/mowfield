@@ -43,8 +43,14 @@ export function partyMode(field: string): Mode {
   return field.startsWith("zen-") ? "zen" : "classic";
 }
 
-export function partyLink(field: string) {
-  return `${location.origin}/?party=${field}`;
+/** The friend's mower id in a party link (`&with=31`), so the joiner spawns beside them. */
+export function partyWithFromUrl(): number {
+  const w = Number(new URLSearchParams(location.search).get("with"));
+  return Number.isInteger(w) && w > 0 && w < 65536 ? w : 0;
+}
+
+export function partyLink(field: string, withId = 0) {
+  return `${location.origin}/?party=${field}${withId ? `&with=${withId}` : ""}`;
 }
 
 async function getJson<T>(path: string, ms: number): Promise<T> {

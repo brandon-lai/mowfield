@@ -6,7 +6,7 @@ import { LocalTransport, SocketTransport } from "@/game/transport";
 import { webgl2Available } from "@/game/lawn";
 import { sound } from "@/game/audio";
 import { applyTheme, usePrefs, useReducedMotion } from "@/lib/prefs";
-import { matchField, partyFromUrl, partyLink, partyMode, socketUrl } from "@/lib/server";
+import { matchField, partyFromUrl, partyLink, partyMode, partyWithFromUrl, socketUrl } from "@/lib/server";
 import { metrics } from "@/lib/metrics";
 import { StartPanel } from "./StartPanel";
 import { Hud } from "./Hud";
@@ -29,8 +29,18 @@ function opened(t: SocketTransport, ms: number) {
   });
 }
 
-function setUrlParty(field: string | null) {
-  history.replaceState(null, "", field ? `/?party=${field}` : "/");
+/** While online the address bar is this field's party link, so copying it from the browser works too. */
+function setUrlParty(field: string | null, withId = 0) {
+  history.replaceState(null, "", field ? partyLink(field, withId).slice(location.origin.length) : "/");
+}
+
+/** My mower id once the server's welcome arrives (0 if it doesn't within 5 s). */
+async function waitForId(g: Game) {
+  for (let i = 0; i < 50; i++) {
+    if (g.mirror.welcomed) return g.mirror.myId;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return 0;
 }
 
 function startDemo(g: Game) {
@@ -51,6 +61,7 @@ export function GameView() {
   const [emotes, setEmotes] = useState<{ x: number; y: number } | null>(null);
   const [phase, setPhase] = useState<"start" | "play">("start");
   const [party, setParty] = useState<string | null>(partyFromUrl);
+  const [partyWith] = useState(partyWithFromUrl);
   const [field, setField] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
 
@@ -141,7 +152,7 @@ export function GameView() {
         if (m.partyFull) toast("Your friend’s field is full, so you’re on another one.");
         const t = new SocketTransport(socketUrl(m.field));
         await opened(t, 6000);
-        g.connect(t, "play", name, mode);
+        g.connect(t, "play", name, mode, "", want && !m.partyFull ? partyWith : 0);
         joined = m.field;
       } catch {
         toast("Online fields are unavailable right now, so you’re mowing solo with bots.", { id: "offline" });
@@ -154,13 +165,14 @@ export function GameView() {
     setField(joined);
     setParty(null);
     setUrlParty(joined);
+    if (joined) void waitForId(g).then((id) => game.current === g && g.online && setUrlParty(joined, id));
     setPhase("play");
     surface.current?.focus();
   };
 
   const copyParty = async () => {
     if (!field) return;
-    const link = partyLink(field);
+    const link = partyLink(field, game.current?.mirror.myId ?? 0);
     try {
       await navigator.clipboard.writeText(link);
       toast("Party link copied. Anyone who opens it joins this field.", { id: "party" });

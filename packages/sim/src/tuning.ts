@@ -83,6 +83,8 @@ export const T = {
   BED_COOLDOWN: 1.5,
 
   SHIELD_TIME: 5,
+  /** A party-link joiner spawns this far (world units) beyond the friend's body: a quarter of a Tier 1 view, so each sees the other at once. Not in the PRD. */
+  PARTY_SPAWN_DIST: 8,
   RESPAWN_TAILWIND: 3,
   TAILWIND_SPEED: 1.5,
   EVOLVE_TIME: 1.2,

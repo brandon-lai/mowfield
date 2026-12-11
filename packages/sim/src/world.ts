@@ -244,7 +244,6 @@ export function ringName(k: number) {
   return ["Backyard", "Neighborhood", "Estate", "Farm", "Frontier", "Orbit"][k] ?? "Orbit";
 }
 
-/** A spawn point on open grass inside the given ring, deterministic per (seed, n). */
 /** A new mower needs this much open lawn (world units, per ring tile size) around it: no beds, paths or obstacles to drive into first. */
 const SPAWN_ROOM = 9;
 
@@ -256,6 +255,24 @@ function clearAround(seed: number, x: number, y: number, r: number) {
   return obstaclesInBox(seed, x - r, y - r, x + r, y + r).length === 0;
 }
 
+/**
+ * Beside a friend in the backyard (party links): open grass `dist` away, so
+ * both see each other on the first frame. Null if the friend is further out
+ * or nothing nearby is clear; the caller then spawns normally.
+ */
+export function spawnNear(seed: number, n: number, x: number, y: number, dist: number): Vec | null {
+  if (ringAt(x, y) !== 0) return null;
+  for (let i = 0; i < 48; i++) {
+    const ang = u01(hash2(seed + 995, n, i)) * Math.PI * 2;
+    const d = dist * (1 + 0.5 * u01(hash2(seed + 996, n, i)));
+    const px = x + Math.cos(ang) * d;
+    const py = y + Math.sin(ang) * d;
+    if (isGrass(classAt(seed, px, py)) && ringAt(px, py) === 0 && clearAround(seed, px, py, SPAWN_ROOM)) return { x: px, y: py };
+  }
+  return null;
+}
+
+/** A spawn point on open grass inside the given ring, deterministic per (seed, n). */
 export function spawnPoint(seed: number, n: number, ring = 0): Vec {
   for (let i = 0; i < 64; i++) {
     const h = hash2(seed + 991, n, i);

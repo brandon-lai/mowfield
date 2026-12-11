@@ -11,7 +11,7 @@ describe("room", () => {
     const r = new Room(42, "classic", { onPlayers: (n) => counts.push(n) });
     const got: number[] = [];
     r.connect(1, (b) => got.push(b[0]));
-    r.message(1, encodeJoin("Pat", 0, 1600, ""));
+    r.message(1, encodeJoin("Pat", 0, 1.6, ""));
     expect(counts).toEqual([1]);
     vi.advanceTimersByTime(1000);
     const t1 = r.host.field.tick;
@@ -31,7 +31,7 @@ describe("room", () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const r = new Room(42, "classic");
     r.connect(1, () => undefined);
-    r.message(1, encodeJoin("Pat", 0, 1600, ""));
+    r.message(1, encodeJoin("Pat", 0, 1.6, ""));
     vi.advanceTimersByTime(2000);
     const old = r.host;
     r.disconnect(1);
@@ -45,7 +45,7 @@ describe("room", () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const r = new Room(42, "classic");
     r.connect(1, () => undefined);
-    r.message(1, encodeJoin("Pat", 0, 1600, ""));
+    r.message(1, encodeJoin("Pat", 0, 1.6, ""));
     const s = r.host.sessions.get(1)!;
     const m = r.host.field.mowers.get(s.mowerId)!;
     const mass = m.mass;

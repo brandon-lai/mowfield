@@ -216,7 +216,7 @@ export class Game {
   }
 
   /** Point the game at a transport and join with the given name and mode. */
-  connect(t: Transport, phase: "start" | "play", name: string, mode: Mode, token = "") {
+  connect(t: Transport, phase: "start" | "play", name: string, mode: Mode, token = "", near = 0) {
     this.transport?.close();
     this.transport = t;
     this.phase = phase;
@@ -241,7 +241,7 @@ export class Game {
       }
     };
     t.onclose = (why) => this.hooks.fatal(why);
-    t.send(encodeJoin(name, MODE_IDS.indexOf(mode), this.aspect, token));
+    t.send(encodeJoin(name, MODE_IDS.indexOf(mode), this.aspect, token, near));
     this.input.enabled = phase === "play";
   }
 

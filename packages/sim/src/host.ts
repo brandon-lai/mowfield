@@ -149,9 +149,10 @@ export class Host {
     const aspect = Math.max(0.4, Math.min(2.6, r.u16() / 1000 || 1.6));
     const rawName = r.str();
     const token = r.left > 0 ? r.str() : "";
+    const nearId = r.left >= 2 ? r.u16() : 0;
     if (MODE_IDS[mode] !== this.field.mode) return this.reject();
     const stars = token && this.o.verifyToken ? this.o.verifyToken(token) : 0;
-    const m = this.field.spawn(cleanName(rawName, cid + this.field.tick), { stars });
+    const m = this.field.spawn(cleanName(rawName, cid + this.field.tick), { stars }, nearId);
     const s: Session = { cid, mowerId: m.id, aspect, known: new Set(), chunks: new Set(), lastInputAt: this.field.now, inputWindowStart: 0, inputCount: 0, joinedAt: this.field.now };
     this.sessions.set(cid, s);
     this.counters.applied++;
