@@ -157,7 +157,7 @@ export class Actors {
     emote.visible = false;
     root.addChild(shadow, body, ghost, ring);
     this.mowersLayer.addChild(root);
-    const label = new Text({ text: "", style: { fontFamily: "Atkinson Hyperlegible, system-ui, sans-serif", fontSize: 12, fontWeight: "700", fill: 0x2a3a26, stroke: { color: 0xfaf8f1, width: 3, join: "round" }, align: "center" } });
+    const label = new Text({ text: "", style: { fontFamily: "Mowfield Figures, Atkinson Hyperlegible, system-ui, sans-serif", fontSize: 12, fontWeight: "700", fill: 0x2a3a26, stroke: { color: 0xfaf8f1, width: 3, join: "round" }, align: "center" } });
     label.anchor.set(0.5, 0);
     label.resolution = Math.max(2, this.dpr);
     this.labels.addChild(label);

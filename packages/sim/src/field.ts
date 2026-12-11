@@ -4,6 +4,7 @@ import { TileStore, quantDir } from "./tiles";
 import { rasterRing, rasterStroke, q16 } from "./raster";
 import { PLAIN_SEED, classAt, classAtTile, isGrass, obstaclesInBox, ringAt, SOLID, spawnPoint, type Obstacle, ObstacleKind } from "./world";
 import { mulberry32 } from "./rng";
+import { NAME_MAX } from "./names";
 
 export interface Input {
   /** Desired heading (radians). */
@@ -288,12 +289,29 @@ export class Field {
     }
   }
 
+  /** True when a mower on this field already wears `name` (case-insensitive). */
+  nameTaken(name: string) {
+    const k = name.toLowerCase();
+    for (const m of this.mowers.values()) if (m.name.toLowerCase() === k) return true;
+    return false;
+  }
+
+  /** Names are unique per field so boards never show two of the same; a clash gets " 2", " 3"… */
+  uniqueName(name: string) {
+    if (!this.nameTaken(name)) return name;
+    for (let i = 2; ; i++) {
+      const sfx = ` ${i}`;
+      const c = [...name].slice(0, NAME_MAX - sfx.length).join("").trimEnd() + sfx;
+      if (!this.nameTaken(c)) return c;
+    }
+  }
+
   spawn(name: string, opts: Partial<Mower> = {}): Mower {
     const p = this.bounds ? { x: 0, y: this.bounds.h * 0.3 } : spawnPoint(this.seed, this.spawnN++, 0);
     const id = opts.id ?? this.allocId();
     const m: Mower = {
       id,
-      name,
+      name: this.uniqueName(name),
       bot: false,
       // The first mower on a field (you, solo) wears the hero tomato red.
       color: (id + 7) % 8,
@@ -499,10 +517,11 @@ export class Field {
   }
 
   private obstacles(m: Mower, floats: boolean) {
-    // Flower beds: no-mow zones that cost 10% of mass.
+    // Flower beds: no-mow zones that cost a share of mass (T.BED_COST, per mode).
     const cls = classAt(this.seed, m.x, m.y);
-    if (cls === Feature.FlowerBed && this.now >= m.bedReady && !floats && this.now >= m.shieldUntil) {
-      const lost = m.mass * T.BED_COST;
+    const bedCost = T.BED_COST[this.mode];
+    if (bedCost > 0 && cls === Feature.FlowerBed && this.now >= m.bedReady && !floats && this.now >= m.shieldUntil) {
+      const lost = m.mass * bedCost;
       m.mass -= lost;
       m.bedReady = this.now + T.BED_COOLDOWN;
       this.events.push({ t: "bed", id: m.id, lost });

@@ -133,16 +133,20 @@ describe("mowers vs mowers", () => {
     expect(t.mass).toBeLessThan(2e6 * 0.86);
   });
 
-  it("flower beds cost 10%", () => {
+  it("flower beds cost 10% in Classic and nothing in Zen", () => {
     const beds = featuresInBox(SEED, -400, -400, 400, 400).filter((b) => b.f.kind === Feature.FlowerBed && b.k === 0);
     expect(beds.length).toBeGreaterThan(0);
     const b = beds.find(({ f }) => classAt(SEED, f.cx, f.cy) === Feature.FlowerBed)!;
-    const f = field("zen");
+    const f = field("classic");
     const m = put(f, 2, b.f.cx, b.f.cy, 0, { mass: 100 });
     f.step();
     expect(m.mass).toBeCloseTo(90, 5);
     run(f, 1); // a cooldown stops it draining every tick
     expect(m.mass).toBeCloseTo(90, 5);
+    const z = field("zen");
+    const zm = put(z, 2, b.f.cx, b.f.cy, 0, { mass: 100 });
+    run(z, 2);
+    expect(zm.mass).toBeGreaterThanOrEqual(100);
   });
 
   it("the spawn shield lasts 5 s", () => {

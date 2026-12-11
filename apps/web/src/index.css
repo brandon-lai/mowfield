@@ -6,6 +6,23 @@
 @import "@fontsource/atkinson-hyperlegible/latin-400.css";
 @import "@fontsource/atkinson-hyperlegible/latin-700.css";
 
+/* Atkinson Hyperlegible slashes its zero in every mode, which reads as "Ø" in
+   scores. Digits alone come from Figtree (OFL), plain zero, tabular via tnum. */
+@font-face {
+  font-family: "Mowfield Figures";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/figtree/files/figtree-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0030-0039;
+}
+@font-face {
+  font-family: "Mowfield Figures";
+  font-weight: 700;
+  font-display: swap;
+  src: url("@fontsource/figtree/files/figtree-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0030-0039;
+}
+
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /*
@@ -88,7 +105,7 @@
   --dur-base: 220ms;
   --dur-slow: 300ms;
   --font-display: "Londrina Solid", "Arial Narrow", system-ui, sans-serif;
-  --font-body: "Atkinson Hyperlegible", system-ui, sans-serif;
+  --font-body: "Mowfield Figures", "Atkinson Hyperlegible", system-ui, sans-serif;
   color-scheme: light;
 }
 

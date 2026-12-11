@@ -67,6 +67,20 @@ describe("server host", () => {
     expect(bots()).toBe(25);
   });
 
+  it("names are unique per field, for bots and for players who pick the same name", () => {
+    const { h } = host();
+    // Churn bots through several balance cycles so the name hash has many chances to clash.
+    for (let i = 1; i <= 40; i++) h.onMessage(i, encodeJoin(i % 3 ? "Bob" : "Clover Stripe", MODE.classic, 1.6, ""));
+    for (let i = 1; i <= 40; i++) h.leave(i);
+    for (let i = 41; i <= 60; i++) h.onMessage(i, encodeJoin("Bob", MODE.classic, 1.6, ""));
+    const names = [...h.field.mowers.values()].map((m) => m.name.toLowerCase());
+    expect(names.length).toBeGreaterThanOrEqual(30);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toContain("bob");
+    expect(names).toContain("bob 2");
+    for (const n of names) expect([...n].length).toBeLessThanOrEqual(NAME_MAX);
+  });
+
   it("caps a field at 80 players", () => {
     const { h, inbox } = host();
     for (let i = 1; i <= 81; i++) h.onMessage(i, encodeJoin("p", MODE.classic, 1.6, ""));

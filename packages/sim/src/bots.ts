@@ -61,7 +61,10 @@ export class Bots {
     const mass = lo + (hi - lo) * this.rand() * 0.8;
     const ring = tierDef(tier).era;
     const p = spawnPoint(this.field.seed, 5000 + n, Math.min(ring, 5));
-    const m = this.field.spawn(botName(n), { bot: true, mass, x: p.x, y: p.y, shieldUntil: 0 });
+    // Re-roll a clashing name first; Field.spawn's numeric suffix is only the last resort.
+    let name = botName(n);
+    for (let k = 1; k < 24 && this.field.nameTaken(name); k++) name = botName(n + k * 7919);
+    const m = this.field.spawn(name, { bot: true, mass, x: p.x, y: p.y, shieldUntil: 0 });
     m.tier = tier;
     m.bestTier = tier;
     this.brains.set(m.id, {

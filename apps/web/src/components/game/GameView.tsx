@@ -92,7 +92,8 @@ export function GameView() {
     sound.unlock();
     const name = cleanName(rawName, (Math.random() * 1e6) | 0);
     setPrefs({ name: rawName.trim(), mode });
-    const seed = (Math.random() * 2 ** 31) | 0;
+    const devSeed = import.meta.env.DEV ? (window as { __SEED?: number }).__SEED : undefined;
+    const seed = devSeed ?? (Math.random() * 2 ** 31) | 0;
     const stripes = mode === "stripes";
     g.connect(
       new LocalTransport({ seed, mode, bounds: stripes ? { w: 72, h: 44 } : null, botMin: stripes ? 0 : 30 }),

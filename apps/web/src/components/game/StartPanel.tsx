@@ -62,9 +62,9 @@ export function StartPanel({ onMow, disabled }: { onMow: (name: string, mode: Mo
         </Button>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
           <p>Playing solo with bots in your browser. Online fields aren't open yet.</p>
-          <nav className="flex gap-3" aria-label="More">
-            <a href="/gallery" className="underline hover:text-foreground" onClick={(e) => (e.preventDefault(), navigate("/gallery"))}>Gallery</a>
-            <a href="/boards" className="underline hover:text-foreground" onClick={(e) => (e.preventDefault(), navigate("/boards"))}>Boards</a>
+          <nav className="-my-2 -mr-2 flex gap-1" aria-label="More">
+            <a href="/gallery" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 underline underline-offset-4 hover:text-foreground" onClick={(e) => (e.preventDefault(), navigate("/gallery"))}>Gallery</a>
+            <a href="/boards" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 underline underline-offset-4 hover:text-foreground" onClick={(e) => (e.preventDefault(), navigate("/boards"))}>Boards</a>
           </nav>
         </div>
       </form>

@@ -12,12 +12,13 @@ Everything you see and hear in Mowfield was made for Mowfield: the lawn shader, 
 
 - **Londrina Solid** by Marcelo Magalhães, via `@fontsource/londrina-solid`.
 - **Atkinson Hyperlegible** by the Braille Institute of America, via `@fontsource/atkinson-hyperlegible`.
+- **Figtree** by Erik Kennedy, via `@fontsource/figtree`, used for digits only (plain zero, tabular figures).
 
 The OFL text ships inside each package.
 
 ## Sound and music
 
-Every sound and the music are synthesised live with the Web Audio API in `apps/web/src/game/audio.ts`. No recordings or samples are used, so there's nothing to credit beyond the method: filtered pink-noise grains for the crunch, and sine and triangle oscillators through a feedback delay for the music.
+Every sound and the music are synthesised live with the Web Audio API in `apps/web/src/game/audio.ts`. No recordings or samples are used, so there's nothing to credit beyond the method: filtered pink-noise snips over a looped, band-limited pink-noise rustle bed for the crunch, and sine and triangle oscillators through a feedback delay for the music.
 
 ## Libraries
 

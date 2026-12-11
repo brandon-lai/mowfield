@@ -75,7 +75,11 @@ export const T = {
   OBSTACLE_COOLDOWN: 1.5,
   /** Obstacles with a radius under this share of the mower's radius pass under it: too small to see at that zoom. */
   OBSTACLE_MIN_SHARE: 0.08,
-  BED_COST: 0.1,
+  /**
+   * Share of mass a flower bed costs, per mode. The PRD gives 10%; Zen is the
+   * calm mode and costs nothing (pending Brandon's call); Stripes' lawn has no beds.
+   */
+  BED_COST: { classic: 0.1, zen: 0, stripes: 0 } as Record<"classic" | "zen" | "stripes", number>,
   BED_COOLDOWN: 1.5,
 
   SHIELD_TIME: 5,

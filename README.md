@@ -65,6 +65,14 @@ A mower's path is cut into straight strokes (segment, width, direction, time). E
 
 16 bits of mow time (in 0.1 s, wrapping) and 8 bits of direction plus a mowed flag. A periodic sweep stops the time from wrapping. Regrowth stage is computed from the mow time when needed; nothing ticks per tile.
 
+### The camera looks down at a slight angle
+
+Brandon asked for the reference's slight bird's-eye view instead of straight down. The ground is drawn with a pitch of 0.55 rad (about 31° off vertical) and a gentle keystone (K = 0.09): rows further up the screen are a little smaller, so the lawn reads as a surface you look across. The projection lives in `packages/sim/src/view.ts`, shared by the shader, the sprites, pointer input and the server's view rectangle. `TILT_ZOOM` keeps the ground area on screen equal to the flat view, so the 40,000-tile cap still holds (tested).
+
+### Names are unique per field
+
+Two mowers on one field never share a name: bots re-roll a clashing name, and a player who picks a taken name gets " 2", " 3" and so on, still within the 16-character cap. So a board never shows two rows that look like the same mower.
+
 ### Zen is the default mode
 
 This answers the PRD's open question. The start screen opens on Zen ("Nobody can mow you. Just mow."), with Classic one tap away. The PRD's first success metric is whether "people stay because mowing feels good"; Zen protects that for the first session, and Classic is right there for anyone who wants stakes.
@@ -82,6 +90,7 @@ The PRD says every number is a starting value. These are the ones changed or add
 | Hazard size on screen | (not given) | at least 16 CSS px | A hazard you can be hurt by must be visible. |
 | Eject minimum mass | (not given) | 30 | So a Tier 1 mower can't eject itself to nothing. |
 | Flower-bed and obstacle cooldown | (not given) | 1.5 s | So one bed costs 10% once, not 10% per tick. |
+| Flower-bed cost per mode (`T.BED_COST`) | 10% | Classic 10%, Zen 0, Stripes 0 | Zen is the calm default, so a bed shouldn't punish anyone there; Stripes' lawn has no beds. One table, so Brandon can change it in one place. |
 | Speed | "bigger is slower" | 1.75 body lengths/s at mass 20, × (mass/20)^-0.12, +12% after each evolution | Bigger mowers move fewer body lengths per second but more ground, which keeps the camera feeling steady. |
 | Turn rate | "wider turns as tiers grow" | 5.2 rad/s at Tier 1 to 1.1 at Tier 20; Zero-turn 8.5 | Inertia time constant from 0.09 s to 0.32 s. |
 | Stripe bonus build | "a long straight line" | 10 body lengths to reach the cap; a turn beyond 40° resets | Long enough to feel earned, short enough to reach on a small lawn. |
@@ -93,7 +102,7 @@ The PRD says every number is a starting value. These are the ones changed or add
 | Time to Tier 5 (PRD's first-session metric) | median 4.27 min, 7 of 7 runs; T2 0.42, T3 1.21, T4 2.09, T6 5.57 min | `RUNS=7 MIN=10 npx tsx packages/sim/scripts/tune.ts`, a scripted average player (straight passes, gentle turns, no perfect play). Target 3 to 5 min: the first era change lands in the first half of a short session, as the PRD's 5 to 20 minute sessions need. |
 | Sim tick | p50 0.13 ms, p99 0.50 ms | same script, 30 mowers |
 | Input to visible turn | p50 9.5 ms, max 15.2 ms over 40 large steering jumps | timed from the pointer event's timestamp to the frame that draws the new heading, on the real GPU. Within one 16.7 ms frame. |
-| Crunch | Tier 1: 41 of 41 tiles got their own grain. Tier 6: 2,129 of 2,509. Tier 8: 2,502 of 6,109, the rest folded into the texture. Peak 0.23 (1.0 clips); scheduler lag 83 ms at most | audio stats over 20 s of play. Below about 100 tiles a second every tile has its own grain; above that, grains are spaced 9 ms apart so a wide deck sounds denser, not louder. |
+| Crunch | Tier 1 (2 tiles/s): 25 of 25 tiles got their own snip. Tier 7 (208 tiles/s): 14 snips/s at most, the rest in the rustle bed. Tier 8 (339 tiles/s): 13 snips/s. Peak 0.28 (1.0 clips); a tile waits 74 ms at most for its snip | audio stats over 11 s of play (`window.__mow.sound.stats`). Distinct snips are capped at 16 a second and varied in pitch, length and loudness; a soft band-limited rustle bed fades in from 8 tiles/s, so a wide deck sounds full rather than like a hiss. |
 | Stripes read as two-tone | tone A luma 153 to 156, tone B 141, uncut 134 | sampled from a capture of back-and-forth passes |
 
 ## Out of scope

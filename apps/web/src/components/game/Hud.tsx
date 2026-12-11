@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { fmtMass } from "@/lib/format";
 import { ERAS, MAX_TIER, TIERS, ringName, tierDef } from "@mowfield/sim";
 import type { Hud as HudState } from "@/game/game";
 import { EMOTES } from "@/game/art/icons";
@@ -8,7 +9,6 @@ import { badgeUrl } from "./art";
 import { Gauge } from "./Gauge";
 import { Minimap } from "./Minimap";
 
-const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}k` : Math.round(n).toLocaleString());
 
 function Leaderboard({ hud }: { hud: HudState }) {
   const rows = hud.board.slice(0, 10);
@@ -22,14 +22,14 @@ function Leaderboard({ hud }: { hud: HudState }) {
             <span className="w-5 text-right text-muted-foreground tabular-nums">{i + 1}</span>
             <span className="min-w-0 flex-1 truncate">{r.name}</span>
             {r.bot && <span className="rounded-sm border border-dashed border-border px-1 text-xs text-muted-foreground" title="Bot">bot</span>}
-            <span className="tabular-nums">{fmt(r.mass)}</span>
+            <span className="tabular-nums">{fmtMass(r.mass)}</span>
           </li>
         ))}
         {!meShown && hud.rank > 0 && (
           <li className="mt-1 flex items-center gap-2 rounded-md border-t border-dashed border-border bg-muted px-1.5 pt-1 font-bold">
             <span className="w-5 text-right tabular-nums">{hud.rank}</span>
             <span className="min-w-0 flex-1 truncate">{hud.name}</span>
-            <span className="tabular-nums">{fmt(hud.mass)}</span>
+            <span className="tabular-nums">{fmtMass(hud.mass)}</span>
           </li>
         )}
       </ol>
@@ -149,7 +149,7 @@ export function Hud({
             <p className="label-display line-clamp-2 text-balance text-xl leading-[1.05] sm:text-2xl">{t.name}</p>
             <p className="flex items-baseline gap-2 truncate text-sm text-muted-foreground">
               <span className="hidden truncate sm:inline">{hud.name}</span>
-              <span className="text-foreground font-bold tabular-nums">{fmt(hud.mass)}</span>
+              <span className="text-foreground font-bold tabular-nums">{fmtMass(hud.mass)}</span>
               {hud.stripe > 1.01 && <span className="tabular-nums">stripe ×{hud.stripe.toFixed(2)}</span>}
             </p>
             <TierRow tier={hud.tier} best={hud.bestTier} />

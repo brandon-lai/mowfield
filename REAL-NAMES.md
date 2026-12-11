@@ -12,7 +12,7 @@ Every real-world name or mark that appears anywhere in this repository or on the
 | Stripe | Payments company | README.md (naming decision) | Explains why "Stripes.io" was rejected. |
 | Mow Field Grass Cutting Sim | iOS game (delisted) | README.md (naming decision) | The only same-category clash found. |
 | mowfield.com | Unrelated site | README.md (naming decision) | Noted as unrelated. |
-| Londrina Solid, Atkinson Hyperlegible, Braille Institute | Fonts and their maker (OFL) | CREDITS.md, DESIGN.md, the site (loaded fonts) | Licence credit. |
+| Londrina Solid, Atkinson Hyperlegible, Braille Institute, Figtree, Erik Kennedy | Fonts and their makers (OFL) | CREDITS.md, DESIGN.md, the site (loaded fonts) | Licence credit. |
 | Inigo Quilez | Author of a noise reference | CREDITS.md | Method credit. |
 | gokayfem/glsl-studies | GitHub repository (MIT) | CREDITS.md | Method credit. |
 | React, PixiJS, Base UI, shadcn/ui, Tailwind CSS, Sonner, Lucide, obscenity, Vite, TypeScript, Vitest | Open-source libraries | CREDITS.md, package.json | Licence credit. |

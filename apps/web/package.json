@@ -13,6 +13,7 @@
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "@fontsource/atkinson-hyperlegible": "5.3.1",
+    "@fontsource/figtree": "5.3.1",
     "@fontsource/londrina-solid": "5.3.1",
     "@mowfield/sim": "*",
     "@tailwindcss/vite": "4.3.5",

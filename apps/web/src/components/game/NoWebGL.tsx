@@ -7,8 +7,8 @@ export function NoWebGL() {
         <p className="label-display text-2xl">The lawn needs WebGL 2</p>
         <p className="mt-2 text-muted-foreground">Your browser has WebGL 2 turned off or unavailable, so the grass can't be drawn. This is a still of it. Try a current Chrome, Safari, Firefox or Edge, or turn on hardware acceleration.</p>
         <p className="mt-3 flex justify-center gap-4 text-sm">
-          <a href="/gallery" className="underline underline-offset-4">Stripe gallery</a>
-          <a href="/boards" className="underline underline-offset-4">Daily boards</a>
+          <a href="/gallery" className="inline-flex min-h-11 items-center underline underline-offset-4">Stripe gallery</a>
+          <a href="/boards" className="inline-flex min-h-11 items-center underline underline-offset-4">Daily boards</a>
         </p>
       </div>
     </div>

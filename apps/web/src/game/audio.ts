@@ -1,9 +1,12 @@
 /**
  * Every sound is synthesised here with Web Audio; nothing is recorded or
- * downloaded. The crunch is the main ASMR layer: one short filtered-noise grain
- * per tile cut, pitched by grass type, spaced out and gain-scaled by density so
- * a wide deck sounds denser, never louder. A compressor and a hard ceiling sit
- * on the effects bus.
+ * downloaded. The crunch is the main ASMR layer, in two parts:
+ * - distinct snips, short filtered-noise grains pitched by grass type, at most
+ *   SNIP_RATE a second, each one varied in pitch, length and loudness; tiles cut
+ *   between two snips fold into the next one;
+ * - a soft rustle bed under them whose level follows the cut rate, so a wide
+ *   deck sounds fuller, never like a hiss of a hundred tiny grains.
+ * A compressor sits on the effects bus.
  */
 
 const GRASS_PITCH = [3400, 2600, 1900, 4200, 1500, 1100, 5200]; // clover, lawn, tall, wildflowers, wheat, giant, moon moss
@@ -12,8 +15,12 @@ const GRASS_Q = [2.2, 1.6, 1.2, 2.6, 1.0, 0.8, 3.2];
 export interface AudioStats {
   grains: number;
   tiles: number;
-  /** Tiles folded into an existing grain because the deck was cutting faster than grains can be spaced. */
+  /** Tiles folded into a snip because the deck cut faster than SNIP_RATE. */
   merged: number;
+  /** Highest snip rate seen in any one second. */
+  snipRateMax: number;
+  /** Current rustle bed gain (0 when cutting slowly). */
+  bed: number;
   peak: number;
   /** Longest delay between a grain's moment and when it was scheduled (s). */
   lagMax: number;
@@ -21,8 +28,11 @@ export interface AudioStats {
   peakMax: number;
 }
 
-/** Minimum spacing between grains (s). */
-const GRAIN_GAP = 0.009;
+/** Distinct snips per second, at most; the bed carries anything faster. */
+const SNIP_RATE = 16;
+/** Cut rate (tiles/s) where the rustle bed starts, and where it is full. */
+const BED_FROM = 8;
+const BED_FULL = 60;
 
 export class Sound {
   ctx: AudioContext | null = null;
@@ -32,12 +42,18 @@ export class Sound {
   private noise!: AudioBuffer;
   private analyser!: AnalyserNode;
   private hum: { o1: OscillatorNode; o2: OscillatorNode; g: GainNode; f: BiquadFilterNode } | null = null;
-  private queue: { at: number; cls: number; gain: number; soft: boolean }[] = [];
-  private lastGrainAt = 0;
+  private pending = new Float32Array(8);
+  private cutSince = 0;
+  private firstPendingAt = 0;
+  private nextSnipAt = 0;
+  private lastPump = 0;
+  private rate = 0;
+  private snipTimes: number[] = [];
+  private bedNodes: { g: GainNode; bp: BiquadFilterNode } | null = null;
   fxVol = 0.8;
   musicVol = 0.5;
   muted = false;
-  stats: AudioStats = { grains: 0, tiles: 0, merged: 0, peak: 0, lagMax: 0, peakMax: 0 };
+  stats: AudioStats = { grains: 0, tiles: 0, merged: 0, snipRateMax: 0, bed: 0, peak: 0, lagMax: 0, peakMax: 0 };
   private peakBuf = new Float32Array(1024);
 
   /** Must run inside a user gesture. */
@@ -80,8 +96,37 @@ export class Sound {
       b2 = 0.57 * b2 + w * 1.0526913;
       d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2;
     }
+    this.startBed();
     this.applyVolumes();
     this.startMusic();
+  }
+
+  /** The rustle bed: looped pink noise, band-limited low and gently wobbling, silent until the deck is wide. */
+  private startBed() {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 1300;
+    bp.Q.value = 0.7;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 2200;
+    const wob = ctx.createGain();
+    wob.gain.value = 1;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 5.5;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.35;
+    lfo.connect(depth).connect(wob.gain);
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    src.connect(bp).connect(lp).connect(wob).connect(g).connect(this.fx);
+    src.start();
+    lfo.start();
+    this.bedNodes = { g, bp };
   }
 
   /**
@@ -177,48 +222,58 @@ export class Sound {
   cut(byGrass: number[]) {
     if (!this.ctx || this.muted) return;
     let n = 0;
-    for (const c of byGrass) n += c;
+    for (let c = 0; c < byGrass.length; c++) {
+      this.pending[c] += byGrass[c];
+      n += byGrass[c];
+    }
     if (!n) return;
     this.stats.tiles += n;
-    // Density scaling: many tiles at once is a denser texture, not a louder one.
-    // Grains are spaced at most ~110 a second, so past a few tiles a frame the
-    // extra tiles fold into the texture rather than thinning each grain out.
-    const g = 0.3 / Math.sqrt(1 + Math.min(n, 3) * 0.35);
-    const now = this.ctx.currentTime;
-    // A slow deck cuts a tile or two a second; each tile is then a short
-    // cluster of blade snips so the crunch stays continuous, not a lone tick.
-    const snips = n <= 2 ? 3 : 1;
-    for (let cls = 0; cls < byGrass.length; cls++) {
-      for (let i = 0; i < byGrass[cls]; i++) {
-        if (this.queue.length > 24) {
-          this.stats.merged++;
-          continue;
-        }
-        for (let k = 0; k < snips; k++) this.queue.push({ at: now + k * 0.045 + Math.random() * 0.03, cls, gain: k ? g * 0.6 : g, soft: k > 0 });
-      }
-    }
+    this.cutSince += n;
+    if (!this.firstPendingAt) this.firstPendingAt = this.ctx.currentTime;
   }
 
-  /** Called every frame: play queued grains no closer than 7 ms apart. */
+  /** Called every frame: follow the cut rate, set the bed, and play the next snip when it is due. */
   pump() {
     const ctx = this.ctx;
     if (!ctx) return;
     const now = ctx.currentTime;
-    this.queue.sort((a, b) => a.at - b.at);
-    while (this.queue.length && this.queue[0].at < now + 0.06) {
-      const q = this.queue.shift()!;
-      const at = Math.max(q.at, this.lastGrainAt + GRAIN_GAP, now);
-      // Never let the crunch fall behind the deck: a grain that cannot fit
-      // near its moment is folded into the texture already playing.
-      if (at > now + 0.09) {
-        if (!q.soft) this.stats.merged++;
-        continue;
-      }
-      this.lastGrainAt = at;
-      this.grain(at, q.cls, q.gain);
-      if (!q.soft) this.stats.grains++;
-      this.stats.lagMax = Math.max(this.stats.lagMax, at - q.at);
+    const dt = Math.min(0.25, Math.max(1 / 240, now - (this.lastPump || now)));
+    this.lastPump = now;
+    this.rate += (this.cutSince / dt - this.rate) * (1 - Math.exp(-dt / 0.3));
+    this.cutSince = 0;
+
+    let total = 0;
+    for (const v of this.pending) total += v;
+    if (total > 0 && now >= this.nextSnipAt) {
+      let pick = Math.random() * total;
+      let cls = 0;
+      while (cls < this.pending.length - 1 && pick >= this.pending[cls]) pick -= this.pending[cls++];
+      const at = now + 0.005;
+      // A slow deck (one tile at a time) gets a short cluster of blade
+      // clicks per tile so it isn't a lone tick; a fast one, one crisp snip.
+      const clicks = this.rate < 6 ? 3 : this.rate < 16 ? 2 : 1;
+      const loud = 0.3 * (0.75 + Math.random() * 0.5);
+      for (let k = 0; k < clicks; k++) this.grain(at + k * (0.035 + Math.random() * 0.02), cls, k ? loud * 0.55 : loud);
+      // Now and then a scissor double: two clicks 10-16 ms apart.
+      if (clicks === 1 && Math.random() < 0.3) this.grain(at + 0.01 + Math.random() * 0.006, cls, loud * 0.6);
+      if (this.bedNodes) this.bedNodes.bp.frequency.setTargetAtTime((GRASS_PITCH[cls] ?? 2400) * 0.45, now, 0.3);
+      this.stats.grains++;
+      this.stats.merged += total - 1;
+      this.stats.lagMax = Math.max(this.stats.lagMax, at - this.firstPendingAt);
+      this.pending.fill(0);
+      this.firstPendingAt = 0;
+      this.nextSnipAt = at + (0.8 + Math.random() * 0.4) / SNIP_RATE;
+      this.snipTimes.push(now);
+      while (this.snipTimes.length && this.snipTimes[0] < now - 1) this.snipTimes.shift();
+      this.stats.snipRateMax = Math.max(this.stats.snipRateMax, this.snipTimes.length);
     }
+    if (this.bedNodes) {
+      const k = Math.min(1, Math.max(0, (this.rate - BED_FROM) / (BED_FULL - BED_FROM)));
+      const bed = 0.09 * Math.pow(k, 0.7);
+      this.stats.bed = bed;
+      this.bedNodes.g.gain.setTargetAtTime(this.muted ? 0 : bed, now, 0.15);
+    }
+
     this.analyser.getFloatTimeDomainData(this.peakBuf);
     let p = 0;
     for (const v of this.peakBuf) p = Math.max(p, Math.abs(v));
@@ -233,12 +288,12 @@ export class Sound {
     const bp = ctx.createBiquadFilter();
     bp.type = "bandpass";
     const f = GRASS_PITCH[cls] ?? 2400;
-    bp.frequency.value = f * (0.85 + Math.random() * 0.3);
-    bp.Q.value = GRASS_Q[cls] ?? 1.5;
+    bp.frequency.value = f * (0.8 + Math.random() * 0.4);
+    bp.Q.value = (GRASS_Q[cls] ?? 1.5) * (0.8 + Math.random() * 0.5);
     const g = ctx.createGain();
-    const dur = 0.035 + Math.random() * 0.03;
+    const dur = 0.025 + Math.random() * 0.04;
     g.gain.setValueAtTime(0, at);
-    g.gain.linearRampToValueAtTime(gain, at + 0.003);
+    g.gain.linearRampToValueAtTime(gain, at + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0008, at + dur);
     src.connect(bp).connect(g).connect(this.fx);
     src.start(at, Math.random() * 0.4, dur + 0.01);

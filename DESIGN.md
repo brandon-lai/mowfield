@@ -41,7 +41,7 @@ typography:
     fontWeight: 400
     lineHeight: 1.5
   number:
-    fontFamily: Atkinson Hyperlegible
+    fontFamily: Figtree
     fontSize: 14px
     fontWeight: 700
     lineHeight: 1.2
@@ -130,7 +130,9 @@ Primitives live in `apps/web/src/index.css` as OKLCH (`--cream-*`, `--moss-*`, `
 ## Type
 
 - **Londrina Solid** (OFL): condensed, bold and hand-drawn, for labels like "PUSH REEL MOWER", the logo and the leaderboard title. Always uppercase, weight 900.
-- **Atkinson Hyperlegible** (OFL): a plain, very legible sans for numbers, names and body text, with tabular figures in the leaderboard.
+- **Atkinson Hyperlegible** (OFL): a plain, very legible sans for names and body text.
+- **Figtree** (OFL), digits only: Atkinson draws a slashed zero in every mode, which reads as "Ø" in a score. A `@font-face` named "Mowfield Figures" with `unicode-range: U+0030-0039` puts Figtree's plain, tabular digits in front of Atkinson, so letters stay Atkinson and numbers line up without slashes.
+- One number rule everywhere (`lib/format.ts`): whole numbers with a comma up to 9,999, then one decimal from 10,000 ("10.0k", "1.2M").
 
 ## Shape and depth
 
@@ -158,7 +160,10 @@ One full-screen WebGL2 fragment shader over a toroidal tile-state texture (`apps
 - regrowth is computed per pixel from the stored mow time (stubble, short, tall), so old stripes fade without ticking anything;
 - the class palette (clover, tall grass and so on) is sampled at a position warped by fBm noise, so patches have organic edges, not tile blocks;
 - cloud shadows are value-noise fBm drifting slowly;
-- the bounded start lawn and Stripes canvas have a fuzzy, ragged edge drawn with short upright fur.
+- the bounded start lawn and Stripes canvas have a fuzzy, ragged edge drawn with short upright fur;
+- **the camera is tilted** (pitch 0.55 rad, keystone 0.09; `packages/sim/src/view.ts`): the shader un-projects each pixel to the ground, sprites are drawn to a texture and warped by the same projection, and labels stay upright;
+- **cut edges follow the mower's path, not the tile grid.** A Tier 1 deck is one tile wide, so a threshold over the tile grid can only draw a diagonal as beads. Each cut tile also records the stroke that cut it (its heading and its offset from the stroke's line, 2 bytes, client side only), and the shader draws the union of those capsules over a 3×3 tile neighbourhood, newest on top. The server's 3-byte tiles are unchanged; a chunk that arrives already mown falls back to the smooth tile blend;
+- **flower beds are painted clumps**: per clump a mound of overlapping leaves (one ellipse per small cell pointing outward, lit from the top right, with a midrib and a darker rim), then three to five five-petal flowers of one kind and varied size, each with a soft shadow, on mulch. Clumps are sized in the ring's tiles, so a bed keeps its look as the camera zooms out.
 
 No code was taken from anywhere; the methods are listed in CREDITS.md.
 

@@ -235,17 +235,91 @@ vec3 ramp(vec3 lo, vec3 mid, vec3 hi, float k) {
 // ---------- features ----------
 vec3 featureColor(int c, vec2 p, float cell) {
   float n = fbm(p / (cell * 3.0));
-  if (c == 8) { // flower bed: dark soil with blooms
-    vec3 soil = mix(vec3(0.33, 0.22, 0.15), vec3(0.42, 0.30, 0.20), n);
-    vec2 q = p / (cell * 1.6);
-    ivec2 ci = ivec2(floor(q));
-    vec2 r = h2(ci, 3u);
-    float d = length(fract(q) - (0.25 + 0.5 * r));
-    float pick = h01(uvec2(ci + ivec2(1 << 20)));
-    vec3 bloom = pick < 0.3 ? vec3(0.86, 0.36, 0.28) : pick < 0.55 ? vec3(0.95, 0.80, 0.36) : pick < 0.8 ? vec3(0.93, 0.89, 0.80) : vec3(0.75, 0.45, 0.62);
-    vec3 leaf = vec3(0.20, 0.38, 0.16);
-    vec3 col = mix(soil, leaf, smoothstep(0.42, 0.30, d) * 0.85);
-    return mix(col, bloom, smoothstep(0.24, 0.17, d));
+  if (c == 8) { // flower bed: leafy clumps on mulch, each clump one kind of flower
+    // Clumps are sized in the ring's tiles (world units), so a bed keeps its
+    // look as the camera zooms; ~2.4 tiles per clump.
+    float rt = exp2(float((texelFetch(uState, ivec2(floor(p / uTexel)) & ivec2(511), 0).a >> 4u) & 7u));
+    float sc = max(rt, uTexel) * 2.4;
+    vec3 col = mix(vec3(0.30, 0.20, 0.14), vec3(0.40, 0.29, 0.19), n) * (0.92 + 0.12 * vnoise(p / (sc * 0.06)));
+    vec2 q = p / sc;
+    ivec2 b0 = ivec2(floor(q - 0.5));
+    vec2 L = normalize(vec2(0.6, -0.8)); // light from the top right (screen y is down)
+    // Nearest four clumps (2x2 around the fragment). A clump centre sits
+    // 0.25-0.75 into its cell and reaches at most R <= 0.72 (wobble only
+    // shrinks it), so no clump outside the 2x2 can touch this fragment.
+    for (int j = 0; j <= 1; j++) for (int i = 0; i <= 1; i++) {
+      ivec2 cc = b0 + ivec2(i, j);
+      vec2 hr = h2(cc, 11u);
+      vec2 o = vec2(cc) + 0.25 + 0.5 * hr;
+      float R = 0.56 + 0.16 * h01(uvec2(cc + ivec2(1 << 20)) + 5u);
+      vec2 dq = q - o;
+      float wob = vnoise(dq * 3.0 + vec2(cc) * 7.1) * 0.16;
+      float dm = length(dq) / R + wob;
+      dm += vnoise(q * 4.5 + 13.0) * 0.1; // scalloped by the leaves
+      // contact shadow of the clump, offset down-left
+      float shd = smoothstep(1.05, 0.8, length(dq + vec2(0.05, -0.07)) / R + wob);
+      col *= 1.0 - 0.35 * shd;
+      float leafA = smoothstep(1.0, 0.92, dm);
+      if (leafA <= 0.0) continue;
+      // leaves: overlapping soft strokes, lit top right, darker at the clump's rim
+      // Overlapping leaves: one ellipse per small cell, pointing away from the
+      // clump's middle; the highest (by hash) covering leaf wins. Each is lit
+      // along its length, with a midrib and a darker rim where it overlaps.
+      vec2 lq = q * 4.5;
+      ivec2 li = ivec2(floor(lq));
+      float tz = -1.0, tu = 0.0, tv = 0.0, te = 1.0;
+      for (int lj = -1; lj <= 1; lj++) for (int lii = -1; lii <= 1; lii++) {
+        ivec2 c2 = li + ivec2(lii, lj);
+        vec2 hc = h2(c2, 23u);
+        vec2 lc = vec2(c2) + hc;
+        vec2 out2 = lc / 4.5 - o;
+        float an = atan(out2.y, out2.x) + (hc.x - 0.5) * 1.2;
+        vec2 ax = vec2(cos(an), sin(an));
+        vec2 d2 = lq - lc;
+        float u = dot(d2, ax), v = dot(d2, vec2(-ax.y, ax.x));
+        float e = length(vec2(u / 0.95, v / 0.5));
+        if (e > 1.0) continue;
+        float z = hc.y;
+        if (z > tz) { tz = z; tu = u / 0.95; tv = v / 0.5; te = e; }
+      }
+      float lit = 0.5 + 0.5 * dot(normalize(dq + 1e-4), L) * smoothstep(0.0, 0.8, dm);
+      float along = tz < 0.0 ? 0.3 : 0.5 + 0.5 * tu;
+      vec3 leaf = mix(vec3(0.11, 0.25, 0.10), vec3(0.33, 0.51, 0.19), clamp(0.1 + 0.35 * along + 0.4 * lit - 0.25 * dm, 0.0, 1.0));
+      leaf *= mix(0.74, 1.0, smoothstep(1.0, 0.8, te));          // rim
+      leaf *= 1.0 - 0.12 * smoothstep(0.08, 0.0, abs(tv)) * step(0.0, tz); // midrib
+      col = mix(col, leaf, leafA);
+    }
+    // Flowers after every clump's leaves, so a neighbour's leaves never clip a bloom.
+    for (int j = 0; j <= 1; j++) for (int i = 0; i <= 1; i++) {
+      ivec2 cc = b0 + ivec2(i, j);
+      vec2 o = vec2(cc) + 0.25 + 0.5 * h2(cc, 11u);
+      float R = 0.56 + 0.16 * h01(uvec2(cc + ivec2(1 << 20)) + 5u);
+      float pick = h01(uvec2(cc + ivec2(1 << 20)) + 9u);
+      vec3 pet = pick < 0.25 ? vec3(0.88, 0.43, 0.33) : pick < 0.47 ? vec3(0.96, 0.82, 0.40) : pick < 0.68 ? vec3(0.95, 0.92, 0.84) : pick < 0.86 ? vec3(0.85, 0.56, 0.66) : vec3(0.68, 0.62, 0.84);
+      vec3 eye = pick < 0.47 ? vec3(0.36, 0.22, 0.12) : vec3(0.92, 0.70, 0.26);
+      int nf = 3 + int(h01(uvec2(cc + ivec2(1 << 20)) + 13u) * 3.0);
+      for (int k = 0; k < 5; k++) {
+        if (k >= nf) break;
+        uint ku = uint(k) * 31u + 17u;
+        vec2 fr = h2(cc + ivec2(k * 101, k * 37), ku) * 2.0 - 1.0;
+        vec2 fc = o + fr * R * 0.42;
+        float fs = R * (0.15 + 0.15 * h01(uvec2(cc + ivec2(1 << 20)) + ku));
+        vec2 fd = (q - fc) / fs;
+        float r = length(fd);
+        if (r > 1.25) continue;
+        float th = atan(fd.y, fd.x) + 6.2832 * h01(uvec2(cc + ivec2(1 << 20)) + ku + 3u);
+        // five rounded petals: lobes from |cos|, flattened so they read as petals, not star points
+        float edge = 0.62 + 0.38 * pow(abs(cos(2.5 * th)), 0.45);
+        float a = smoothstep(edge + 0.08, edge - 0.04, r);
+        // a soft shadow under each bloom, then the petals, then the eye
+        float fsh = smoothstep(1.0, 0.6, length(fd + vec2(0.14, -0.18)));
+        col *= 1.0 - 0.25 * fsh * (1.0 - a);
+        float pl = 0.86 + 0.24 * dot(normalize(fd + 1e-4), L) * r + 0.08 * (1.0 - r);
+        col = mix(col, pet * pl * (0.94 + 0.06 * cos(10.0 * th)), a);
+        col = mix(col, eye, smoothstep(0.28, 0.2, r));
+      }
+    }
+    return col;
   }
   if (c == 9 || c == 14) { // pond, river: still water with slow highlights
     vec2 flow = c == 14 ? vec2(uTime * 0.25 * uWind, 0.0) : vec2(uTime * 0.04 * uWind);
