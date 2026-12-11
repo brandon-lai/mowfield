@@ -290,7 +290,8 @@ export class Field {
       id,
       name,
       bot: false,
-      color: id % 8,
+      // The first mower on a field (you, solo) wears the hero tomato red.
+      color: (id + 7) % 8,
       stars: 0,
       x: q16(p.x),
       y: q16(p.y),

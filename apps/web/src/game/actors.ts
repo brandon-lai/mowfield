@@ -266,9 +266,9 @@ export class Actors {
       n.body.rotation = s.h;
       n.shadow.rotation = s.h;
       const flying = s.tier === 16 || s.tier === 18;
-      const off = reach * (flying ? 0.45 : 0.07) + 2 * cam.wpp;
+      const off = reach * (flying ? 0.45 : 0.11) + 3 * cam.wpp;
       n.shadow.position.set(off * 0.6, off);
-      n.shadow.alpha = flying ? 0.2 : 0.3;
+      n.shadow.alpha = flying ? 0.22 : 0.4;
       // Evolution: the old machine fades out over the new one growing in (1.2 s, no pause).
       const evolving = (s.flags & MF.Evolving) !== 0 && s.evolveFrom > 0 && s.evolveFrom !== s.tier;
       if (evolving) {

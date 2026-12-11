@@ -196,9 +196,10 @@ export function renderEmote(n: number, px: number): HTMLCanvasElement {
  * thread texture, and a dashed running stitch inside the edge. Used for tier
  * badges, the evolution card and the logo label.
  */
-export function stitchPatch(c: C, w: number, h: number, r: number, fill: string, edge: string, thread: string, seed = 3) {
+export function stitchPatch(c: C, w: number, h: number, r: number, fill: string, edge: string, thread: string, seed = 3, o: { rim?: number; stitch?: number; raised?: boolean } = {}) {
   const u = Math.min(w, h);
-  const bw = Math.max(1.5, u * 0.07);
+  const bw = Math.max(1.5, u * (o.rim ?? 0.07));
+  const st = o.stitch ?? 1;
   c.save();
   // Merrowed edge: tight diagonal satin stitches around the outline.
   c.beginPath();
@@ -216,6 +217,22 @@ export function stitchPatch(c: C, w: number, h: number, r: number, fill: string,
     c.stroke();
   }
   c.restore();
+  if (o.raised) {
+    // A padded rim: lit along the top, shaded along the bottom.
+    c.save();
+    const ring = new Path2D();
+    ring.roundRect(0, 0, w, h, r);
+    ring.roundRect(bw, bw, w - bw * 2, h - bw * 2, Math.max(0, r - bw));
+    c.clip(ring, "evenodd");
+    const g = c.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "rgba(255,244,222,0.34)");
+    g.addColorStop(0.45, "rgba(255,244,222,0)");
+    g.addColorStop(0.6, "rgba(0,0,0,0)");
+    g.addColorStop(1, "rgba(10,4,2,0.38)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+    c.restore();
+  }
   // Twill fill.
   c.beginPath();
   c.roundRect(bw, bw, w - bw * 2, h - bw * 2, Math.max(0, r - bw));
@@ -233,13 +250,21 @@ export function stitchPatch(c: C, w: number, h: number, r: number, fill: string,
     c.lineTo(i + h * 0.35, h);
     c.stroke();
   }
+  if (o.raised) {
+    // The fill sits a little below the rim: a soft shade under its top edge.
+    const g = c.createLinearGradient(0, bw, 0, bw + u * 0.14);
+    g.addColorStop(0, "rgba(8,14,8,0.32)");
+    g.addColorStop(1, "rgba(8,14,8,0)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  }
   c.restore();
   // Running stitch.
   const inset = bw + Math.max(1.2, u * 0.045);
   c.beginPath();
   c.roundRect(inset, inset, w - inset * 2, h - inset * 2, Math.max(0, r - inset));
-  c.setLineDash([Math.max(2, u * 0.06), Math.max(1.5, u * 0.04)]);
-  c.lineWidth = Math.max(0.8, u * 0.025);
+  c.setLineDash([Math.max(2, u * 0.06 * st), Math.max(1.5, u * 0.04 * st)]);
+  c.lineWidth = Math.max(0.8, u * 0.025 * st);
   c.strokeStyle = thread;
   c.stroke();
   c.restore();
@@ -249,7 +274,7 @@ export function stitchPatch(c: C, w: number, h: number, r: number, fill: string,
 export function renderBadge(tier: number, px: number, drawMower: (c: C, size: number) => void, opts: { locked?: boolean; color?: number } = {}): HTMLCanvasElement {
   const { cv, c } = canvas(px);
   const locked = !!opts.locked;
-  stitchPatch(c, px, px, px / 2, locked ? "#d9d3c2" : "#2f4a33", locked ? "#b9b29f" : "#1f3323", locked ? "#a39c88" : "#e9e4d2", tier * 7 + 1);
+  stitchPatch(c, px, px, px / 2, locked ? "#d9d3c2" : "#2f4a33", locked ? "#b9b29f" : "#1f3323", locked ? "#a39c88" : "#e9e4d2", tier * 7 + 1, { rim: 0.1, stitch: 1.7, raised: true });
   if (!locked) {
     c.save();
     const inner = px * 0.62;

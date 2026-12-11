@@ -291,7 +291,7 @@ export class Lawn {
     gl.uniform1f(u.uNowQ, (v.now * 10) % 65536);
     gl.uniform1f(u.uTime, v.time);
     gl.uniform1f(u.uWind, v.reduced ? 0 : 1);
-    gl.uniform1f(u.uBladePx, 9 * dpr);
+    gl.uniform1f(u.uBladePx, 3 * dpr);
     gl.uniform1f(u.uViewW, viewW);
     gl.uniform2f(u.uBounds, v.bounds ? v.bounds.w / 2 : 0, v.bounds ? v.bounds.h / 2 : 0);
     gl.uniform1f(u.uDark, v.dark);

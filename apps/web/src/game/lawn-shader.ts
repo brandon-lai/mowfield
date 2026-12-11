@@ -77,7 +77,7 @@ void texel(ivec2 ti, out int cls, out float cover, out float fade, out float gro
       grow = f < 0.4 ? mix(0.2, 0.36, f / 0.4) : mix(0.5, 0.95, (f - 0.4) / 0.6);
       float a = float(v.b & 127u) / 128.0 * 6.2831853;
       dir = vec2(cos(a), sin(a));
-      tone = 0.5 + 0.5 * tanh(3.0 * cos(a + 2.3561945));
+      tone = step(0.0, cos(a + 2.3561945)); // two tones only, by direction
       cover = 1.0;
       fade = 1.0 - smoothstep(0.45, 1.0, f);
     }
@@ -85,22 +85,23 @@ void texel(ivec2 ti, out int cls, out float cover, out float fade, out float gro
 }
 
 // The state field, bilinearly blended across four texels. Coverage is
-// thresholded later (soft but definite stripe edges); tone, fade and
-// direction are averaged over the mowed texels only, so a stripe keeps its
-// own shade right up to its edge.
-struct St { float mowed; float grow; float tone; vec2 dir; float feat; int fcls; int cls; float len; vec3 tall; vec3 cutA; vec3 cutB; };
+// thresholded to a crisp edge about a pixel wide; the bilinear blend makes
+// that edge a smooth contour rather than a tile staircase. Tone and fade are
+// averaged over the mowed texels only, so a stripe keeps its own shade right
+// up to its edge, and the mow direction comes from the strongest mowed texel
+// (averaging opposite passes would cancel it out).
+struct St { float mowed; float grow; float tone; vec2 dir; float feat; int fcls; float len; vec3 lo; vec3 mid; vec3 hi; };
 
-void grassPal(int c, out vec3 lo, out vec3 mid, out vec3 hi, out vec3 mA, out vec3 mB, out float len);
+void grassPal(int c, out vec3 lo, out vec3 mid, out vec3 hi, out float len);
 
-St smoothState(vec2 p, float edgeNoise) {
+St smoothState(vec2 p, float edgeNoise, float edgeW) {
   vec2 g = p / uTexel - 0.5;
   ivec2 i0 = ivec2(floor(g));
   vec2 f = fract(g);
-  f = f * f * (3.0 - 2.0 * f);
   St r;
-  r.grow = 0.0; r.tone = 0.0; r.dir = vec2(0.0); r.feat = 0.0; r.fcls = 8; r.cls = 1; r.len = 0.0;
-  r.tall = vec3(0.0); r.cutA = vec3(0.0); r.cutB = vec3(0.0);
-  float cov = 0.0, fade = 0.0, bestF = 0.0, bestG = -1.0, growM = 0.0;
+  r.grow = 0.0; r.tone = 0.0; r.dir = vec2(0.0); r.feat = 0.0; r.fcls = 8; r.len = 0.0;
+  r.lo = vec3(0.0); r.mid = vec3(0.0); r.hi = vec3(0.0);
+  float cov = 0.0, fade = 0.0, bestF = 0.0, bestC = 0.0, growM = 0.0;
   for (int k = 0; k < 4; k++) {
     ivec2 o = ivec2(k & 1, k >> 1);
     float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
@@ -110,53 +111,50 @@ St smoothState(vec2 p, float edgeNoise) {
       r.feat += w;
       if (w > bestF) { bestF = w; r.fcls = cls; }
       cls = 1; cover = 0.0;
-    } else if (w > bestG) { bestG = w; r.cls = cls; }
-    vec3 lo, mid, hi, mA, mB; float len;
-    grassPal(cls, lo, mid, hi, mA, mB, len);
-    r.tall += w * mid;
+    }
+    vec3 lo, mid, hi; float len;
+    grassPal(cls, lo, mid, hi, len);
+    r.lo += w * lo; r.mid += w * mid; r.hi += w * hi;
     r.len += w * len;
     float wc = w * cover;
     cov += wc;
     fade += wc * fd;
     growM += wc * grow;
     r.tone += wc * tone;
-    r.dir += wc * dir;
-    r.cutA += wc * mA;
-    r.cutB += wc * mB;
+    if (wc > bestC) { bestC = wc; r.dir = dir; }
   }
   float ic = 1.0 / max(cov, 1e-4);
-  r.tone = cov > 1e-4 ? smoothstep(0.25, 0.75, r.tone * ic) : 0.5;
-  r.cutA *= ic; r.cutB *= ic;
-  r.mowed = smoothstep(0.38, 0.62, cov + edgeNoise) * fade * ic;
-  r.grow = mix(1.0, growM * ic, smoothstep(0.38, 0.62, cov + edgeNoise));
+  float edge = smoothstep(0.5 - edgeW, 0.5 + edgeW, cov + edgeNoise);
+  r.tone = cov > 1e-4 ? smoothstep(0.5 - edgeW, 0.5 + edgeW, r.tone * ic) : 0.5;
+  r.mowed = edge * fade * ic;
+  r.grow = mix(1.0, growM * ic, edge);
   return r;
 }
 
 // ---------- palette ----------
-// tall: shadow, mid, lit; mowed tones A (mowed toward the light) and B (away).
-void grassPal(int c, out vec3 lo, out vec3 mid, out vec3 hi, out vec3 mA, out vec3 mB, out float len) {
-  // Lawn (and default)
-  lo = vec3(0.157, 0.388, 0.141); mid = vec3(0.30, 0.53, 0.14); hi = vec3(0.56, 0.69, 0.17);
-  mA = vec3(0.58, 0.75, 0.25); mB = vec3(0.43, 0.63, 0.18); len = 1.0;
-  if (c == 0) { // clover: a touch cooler and shorter than lawn
-    lo = vec3(0.15, 0.38, 0.17); mid = vec3(0.28, 0.52, 0.19); hi = vec3(0.48, 0.66, 0.24);
-    mA = vec3(0.55, 0.73, 0.30); mB = vec3(0.41, 0.61, 0.22); len = 0.85;
+// Each class is a light ramp: shadowed (bottom-left of the view) -> mid ->
+// sunlit (top-right). Lawn is sampled from the visual reference's captures:
+// it shifts from blue-green in shadow to yellow-green in sun.
+void grassPal(int c, out vec3 lo, out vec3 mid, out vec3 hi, out float len) {
+  lo = vec3(0.165, 0.420, 0.160); mid = vec3(0.420, 0.640, 0.165); hi = vec3(0.680, 0.780, 0.300); len = 1.0;
+  if (c == 0) { // clover: cooler, rounder, shorter
+    lo = vec3(0.14, 0.37, 0.17); mid = vec3(0.30, 0.53, 0.20); hi = vec3(0.50, 0.67, 0.25); len = 0.8;
   } else if (c == 2) { // tall grass: deeper and longer
-    lo = vec3(0.12, 0.31, 0.11); mid = vec3(0.25, 0.45, 0.12); hi = vec3(0.40, 0.56, 0.15);
-    mA = vec3(0.58, 0.70, 0.25); mB = vec3(0.43, 0.58, 0.18); len = 1.35;
+    lo = vec3(0.11, 0.30, 0.11); mid = vec3(0.25, 0.45, 0.12); hi = vec3(0.45, 0.60, 0.15); len = 1.3;
   } else if (c == 3) { // wildflowers: meadow green
-    lo = vec3(0.17, 0.36, 0.13); mid = vec3(0.35, 0.52, 0.17); hi = vec3(0.52, 0.64, 0.22);
-    mA = vec3(0.63, 0.72, 0.30); mB = vec3(0.50, 0.61, 0.23); len = 1.25;
+    lo = vec3(0.17, 0.36, 0.13); mid = vec3(0.36, 0.53, 0.17); hi = vec3(0.58, 0.68, 0.24); len = 1.2;
   } else if (c == 4) { // wheat: gold
-    lo = vec3(0.50, 0.38, 0.13); mid = vec3(0.72, 0.58, 0.24); hi = vec3(0.88, 0.76, 0.40);
-    mA = vec3(0.86, 0.78, 0.50); mB = vec3(0.74, 0.65, 0.39); len = 1.5;
+    lo = vec3(0.48, 0.36, 0.12); mid = vec3(0.70, 0.56, 0.23); hi = vec3(0.88, 0.76, 0.40); len = 1.4;
   } else if (c == 5) { // giant grass: blue-green
-    lo = vec3(0.07, 0.25, 0.18); mid = vec3(0.16, 0.40, 0.27); hi = vec3(0.30, 0.54, 0.35);
-    mA = vec3(0.47, 0.66, 0.40); mB = vec3(0.34, 0.54, 0.33); len = 1.7;
+    lo = vec3(0.06, 0.24, 0.17); mid = vec3(0.15, 0.40, 0.27); hi = vec3(0.32, 0.56, 0.36); len = 1.5;
   } else if (c == 6) { // moon moss: silver-lilac
-    lo = vec3(0.27, 0.28, 0.36); mid = vec3(0.45, 0.46, 0.55); hi = vec3(0.66, 0.67, 0.74);
-    mA = vec3(0.78, 0.78, 0.82); mB = vec3(0.64, 0.64, 0.70); len = 1.2;
+    lo = vec3(0.26, 0.27, 0.35); mid = vec3(0.45, 0.46, 0.55); hi = vec3(0.68, 0.69, 0.76); len = 1.1;
   }
+}
+
+vec3 ramp(vec3 lo, vec3 mid, vec3 hi, float k) {
+  k = clamp(k, 0.0, 1.2);
+  return k < 0.5 ? mix(lo, mid, k * 2.0) : mix(mid, hi, k * 2.0 - 1.0);
 }
 
 // ---------- features ----------
@@ -230,180 +228,184 @@ float lawnSd(vec2 p, out vec2 n) {
   float e = 0.02;
   float d = sdRoundRect(p, he, r);
   n = normalize(vec2(sdRoundRect(p + vec2(e, 0.0), he, r) - d, sdRoundRect(p + vec2(0.0, e), he, r) - d) + 1e-6);
-  return d + (fbm(p / 5.0 + 3.1) - 0.5) * 1.1 + (vnoise(p * 0.9) - 0.5) * 0.25;
+  return d + (fbm(p / 5.0 + 3.1) - 0.5) * 0.6 + (vnoise(p * 0.9) - 0.5) * 0.15;
+}
+
+float aaW;
+
+// Blades on a grid sheared along the lean direction D: cells are su long
+// (one blade length) and sv across, so a pixel only needs the 2x3 cells
+// behind and beside it. pr is camera-relative; the integer part of the
+// camera's grid position is folded into the cell index, so hashes stay exact
+// far from the origin. Returns the topmost covering blade's depth (bz) and
+// position along it (bt), and the coverage (ba).
+void bladeLayer(vec2 pr, vec2 D, float su, float sv, float jit, float lenK, float wid, uint salt,
+                float sd, vec2 nrm, bool bounded, inout float bz, inout float bt, inout float ba) {
+  vec2 N = vec2(-D.y, D.x);
+  vec2 qc = vec2(dot(uCam, D) / su, dot(uCam, N) / sv);
+  vec2 qi = floor(qc);
+  vec2 q = (qc - qi) + vec2(dot(pr, D) / su, dot(pr, N) / sv);
+  ivec2 c0 = ivec2(floor(q));
+  ivec2 cb = ivec2(qi);
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 0; i++) {
+      ivec2 cl = c0 + ivec2(i, j);
+      ivec2 cg = cl + cb;
+      for (int b = 0; b < 3; b++) {
+        vec2 r = h2(cg, salt + uint(b) * 2u);
+        vec2 r2 = h2(cg, salt + uint(b) * 2u + 1u);
+        vec2 vq = q - (vec2(cl) + r);
+        vec2 v = D * (vq.x * su) + N * (vq.y * sv);
+        if (bounded && sd - dot(v, nrm) > -sv * 0.4) continue;
+        float th = (r2.x - 0.5) * jit;
+        vec2 d = D * cos(th) + N * sin(th);
+        float L = su * (0.6 + 0.4 * r2.y) * lenK;
+        float t = clamp(dot(v, d) / L, 0.0, 1.0);
+        float w = wid * (1.0 - 0.7 * t);
+        float a = smoothstep(w + aaW, w - aaW * 0.5, length(v - d * (t * L)));
+        if (a < 0.02) continue;
+        float z = fract(r.x * 13.7 + r2.x * 5.3 + r2.y * 2.1);
+        if (z > bz) { bz = z; bt = t; }
+        ba = max(ba, a);
+      }
+    }
+  }
+}
+
+// Sparse dark tufts: a few blades fanning up from one root, the clumps that
+// give tall turf its depth.
+float tuftLayer(vec2 pr, vec2 D, float su, float sv, float wid, uint salt, float sd, vec2 nrm, bool bounded) {
+  vec2 N = vec2(-D.y, D.x);
+  vec2 qc = vec2(dot(uCam, D) / su, dot(uCam, N) / sv);
+  vec2 qi = floor(qc);
+  vec2 q = (qc - qi) + vec2(dot(pr, D) / su, dot(pr, N) / sv);
+  ivec2 c0 = ivec2(floor(q));
+  ivec2 cb = ivec2(qi);
+  float ta = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 0; i++) {
+      ivec2 cl = c0 + ivec2(i, j);
+      ivec2 cg = cl + cb;
+      vec2 r = h2(cg, salt);
+      if (r.y > 0.5) continue;
+      vec2 vq = q - (vec2(cl) + vec2(r.x, h2(cg, salt + 1u).x));
+      vec2 v = D * (vq.x * su) + N * (vq.y * sv);
+      if (bounded && sd - dot(v, nrm) > -sv * 0.3) continue;
+      for (int b = 0; b < 4; b++) {
+        vec2 r2 = h2(cg, salt + 2u + uint(b));
+        float th = (float(b) - 1.5) * 0.3 + (r2.x - 0.5) * 0.25;
+        vec2 d = D * cos(th) + N * sin(th);
+        float L = su * (0.55 + 0.45 * r2.y);
+        float t = clamp(dot(v, d) / L, 0.0, 1.0);
+        float w = wid * (1.0 - 0.6 * t);
+        ta = max(ta, smoothstep(w + aaW, w - aaW * 0.5, length(v - d * (t * L))));
+      }
+    }
+  }
+  return ta;
 }
 
 void main() {
   vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  vec2 p = uCam + (frag - 0.5 * uRes) * uWpp;
-  float cell = uBladePx * uWpp;
+  vec2 pr = (frag - 0.5 * uRes) * uWpp;
+  vec2 p = uCam + pr;
+  float c = uBladePx * uWpp;
   float aa = uWpp * 0.9;
+  aaW = uWpp * 0.75;
   bool bounded = uBounds.x > 0.0;
 
   vec2 nrm = vec2(0.0);
   float sd = bounded ? lawnSd(p, nrm) : -1e9;
 
-  // Warp the lookup a little so stripe and bed edges are ragged, not ruled.
-  vec2 warp = (vec2(vnoise(p / uTexel * 0.9), vnoise(p / uTexel * 0.9 + 41.0)) - 0.5) * uTexel * 0.22;
-  float en = (vnoise(p / (cell * 1.4)) - 0.5) * 0.16 + (vnoise(p / uTexel * 1.6 + 9.0) - 0.5) * 0.08;
-  St g = smoothState(p + warp, en);
-  vec3 cutCol = mix(g.cutB, g.cutA, g.tone);
+  // A faint warp keeps long stripe edges from looking ruled.
+  vec2 warp = (vec2(vnoise(p / uTexel * 0.7), vnoise(p / uTexel * 0.7 + 41.0)) - 0.5) * uTexel * 0.06;
+  float edgeW = clamp(uWpp / uTexel, 0.01, 0.25);
+  float en = (vnoise(p / (c * 1.3)) - 0.5) * 0.06;
+  St g = smoothState(p + warp, en, edgeW);
 
-  // Big soft light: a world-anchored drift between deep and sunlit green, plus
-  // a gentle top-right key light on a bounded lawn.
-  float big = fbm(p / (uTexel * 22.0) + 7.0);
-  float key = bounded ? clamp(0.5 + 0.5 * dot(p / uBounds, vec2(0.55, -0.45)), 0.0, 1.0) : 0.5;
-  float lit = clamp(0.3 + 0.6 * big + 0.8 * (key - 0.5), 0.0, 1.0);
-
-  vec3 lo, mid, hi, mA, mB; float len;
-  grassPal(g.cls, lo, mid, hi, mA, mB, len);
-  float mott = vnoise(p / (cell * 2.2)) * 0.6 + vnoise(p / (cell * 0.8)) * 0.4;
-  vec3 tallG = mix(mix(lo, g.tall, 0.5 + 0.3 * mott), hi, lit * 0.7);
-  // Cut grass is combed along the mow direction: fine streaks that run with it.
-  vec2 cd = length(g.dir) > 1e-3 ? normalize(g.dir) : vec2(1.0, 0.0);
-  vec2 cq = vec2(dot(p, cd), dot(p, vec2(-cd.y, cd.x))) / cell;
-  float comb = vnoise(cq * vec2(0.3, 2.2)) * 0.6 + vnoise(cq * vec2(0.6, 5.0)) * 0.4;
-  vec3 cutG = cutCol * (0.92 + 0.16 * comb) * (0.94 + 0.12 * lit);
-  vec3 ground = mix(tallG, cutG, g.mowed);
+  // Light: a broad diagonal from deep green (bottom-left) to sunlit
+  // yellow-green (top-right), anchored to a bounded lawn or to the screen,
+  // with a slow world-anchored drift on top.
+  vec2 lp = bounded ? p / (2.0 * uBounds) : (frag / uRes - 0.5);
+  float key = 0.76 + 1.15 * dot(lp, vec2(0.74, -0.67));
+  float big = fbm(p / (uTexel * 20.0) + 7.0);
+  float k = clamp(key + (big - 0.5) * 0.4, 0.0, 1.0);
+  float m = g.mowed;
+  vec3 tallC = ramp(g.lo, g.mid, g.hi, k);
+  // Mown grass is the same turf, lighter and yellower: further up the ramp.
+  // Two tones, set by mow direction.
+  vec3 cutC = ramp(g.lo, g.mid, g.hi, k + mix(0.06, 0.21, g.tone));
+  vec3 baseC = mix(tallC, cutC, m);
 
   float featA = 0.0;
-  if (g.feat > 0.01) {
-    featA = smoothstep(0.42, 0.58, g.feat + (vnoise(p / (cell * 1.1)) - 0.5) * 0.4);
-    ground = mix(ground, featureColor(g.fcls, p, cell), featA);
-  }
+  if (g.feat > 0.01) featA = smoothstep(0.42, 0.58, g.feat + (vnoise(p / (c * 3.0)) - 0.5) * 0.4);
 
-  vec4 col = vec4(0.0);
-  float sdg = sd + (vnoise(p / (cell * 0.7)) - 0.5) * cell * 0.9;
-  if (sdg < 0.0) col = vec4(ground, smoothstep(0.0, -aa * 2.0, sdg));
+  // Blades: tall grass leans up and to the right; mown grass lies short and
+  // flat along the mow direction, so its stripe keeps the texture.
+  vec2 Dt = normalize(vec2(0.56, -0.83));
+  bool cut = m > 0.5;
+  vec2 Dc = length(g.dir) > 1e-3 ? normalize(g.dir) : Dt;
+  vec2 D = cut ? Dc : Dt;
+  float g01 = clamp((g.grow - 0.2) / 0.75, 0.0, 1.0);
+  float lenK = cut ? mix(0.55, 0.9, g01) : min(g.len, 1.3);
+  float jit = cut ? 0.22 : 0.5;
+  float su = c * 2.5;
+  float wid = max(c * 0.12, uWpp * 0.32);
+  float bz = -1.0, bt = 0.0, ba = 0.0;
+  if (featA < 0.99) {
+    bladeLayer(pr, D, su, c, jit, lenK, wid, 1u, sd, nrm, bounded, bz, bt, ba);
+    bladeLayer(pr, D, su * 0.85, c * 1.15, jit, lenK, wid, 17u, sd, nrm, bounded, bz, bt, ba);
+  }
+  bz = max(bz, 0.0);
+  // Between blades is shadowed turf, never a flat fill; mown turf is flatter.
+  vec3 gapC = baseC * mix(0.64, 0.84, m);
+  float sh = mix(0.86, 1.24, bz) * (0.86 + 0.26 * bt);
+  sh = mix(sh, mix(0.94, 1.12, bz) * (0.96 + 0.08 * bt), m);
+  vec3 bladeC = baseC * sh;
+  vec3 turf = mix(gapC, bladeC, ba);
+  if (m < 0.5 && featA < 0.5) {
+    float ta = tuftLayer(pr, normalize(vec2(0.18, -1.0)), c * 2.3, c * 4.5, wid * 1.15, 101u, sd, nrm, bounded);
+    turf = mix(turf, tallC * vec3(0.56, 0.58, 0.46), ta * 0.8 * (1.0 - 2.0 * m));
+  }
+  ba *= 1.0 - featA;
 
-  // Blades: segments rooted in nearby cells. Tall blades lean up and to the
-  // right; cut blades are short and lie along the mow direction. Near a
-  // bounded lawn's edge they lean outward, which makes the fuzzy rim.
-  vec2 q = p / cell;
-  ivec2 ci = ivec2(floor(q));
-  float bestZ = -1.0;
-  vec3 bladeCol = vec3(0.0);
-  float bladeA = 0.0;
-  float bladeMowed = 0.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      ivec2 cc = ci + ivec2(i, j);
-      vec2 cpos = (vec2(cc) + 0.5) * cell;
-      vec2 cn = nrm;
-      float csd = bounded ? sd + dot(cpos - p, nrm) : -1e9;
-      if (csd > cell * 0.2) continue;
-      St s = g;
-      if (s.feat > 0.55) continue;
-      float rim = bounded ? smoothstep(-cell * 2.5, 0.0, csd) : 0.0;
-      if (csd > -cell * 1.2) continue; // the coarse layer draws the rim fur
-      float tuft = h01(uvec2(cc + ivec2(1 << 20)) * 3u);
-      float lenJit = h01(uvec2(cc + ivec2(1 << 21)) * 5u);
-      for (int b = 0; b < 4; b++) {
-        uint seed = uint(b) * 3u + 1u;
-        vec2 r = h2(cc, seed);
-        vec2 r2 = h2(cc, seed + 1u);
-        vec2 root = (vec2(cc) + r) * cell;
-        float tallAng = -0.62 + (r2.x - 0.5) * (tuft < 0.07 ? 1.6 : 0.7);
-        vec2 dT = vec2(cos(tallAng), sin(tallAng));
-        vec2 dC = normalize(mix(s.dir + vec2(1e-4), vec2(cos(tallAng * 0.4), sin(tallAng * 0.4)) * 0.6, 0.35));
-        vec2 d = normalize(mix(dT, dC, smoothstep(0.15, 0.6, s.mowed)));
-        if (rim > 0.0) d = normalize(mix(d, normalize(cn + (r - 0.5) * 0.9), rim * 0.65));
-        float L = cell * (0.8 + 0.6 * r2.y) * min(s.len, 1.15) * mix(s.grow, 1.0, rim * 0.6) * (1.0 + rim * 0.15 * lenJit);
-        vec2 v = p - root;
-        float t = clamp(dot(v, d) / L, 0.0, 1.0);
-        float w = cell * 0.07 * (1.0 - 0.8 * t) * (0.8 + 0.4 * r.x) * (1.0 + rim * 0.6);
-        float dist = length(v - d * t * L);
-        float a = smoothstep(w + aa, w - aa * 0.5, dist);
-        if (a <= 0.001) continue;
-        float z = r.y + float(b) * 0.17;
-        if (z > bestZ) {
-          bestZ = z;
-          float br = r2.x;
-          vec3 tg = mix(mix(lo, s.tall, 0.75), hi, lit * 0.75);
-          vec3 tall = tuft < 0.07 ? mix(lo, tg, 0.45) * (0.9 + 0.2 * t) : tg * (0.84 + 0.5 * t * (0.3 + 0.7 * br));
-          vec3 cut = cutCol * (0.97 + 0.12 * t * br) * (0.94 + 0.12 * lit);
-          bladeCol = mix(tall, cut, s.mowed);
-          bladeA = a;
-          bladeMowed = s.mowed;
-        }
-      }
-    }
-  }
-  // A sparser layer of long strokes over tall grass: sunlit blades and dark
-  // clumps, which give the painterly read at a distance.
-  float cell2 = cell * 2.3;
-  if (g.mowed < 0.6 && g.feat < 0.5 && sd < cell2 * 1.1) {
-    vec2 q2 = p / cell2;
-    ivec2 c2 = ivec2(floor(q2));
-    for (int j = -1; j <= 1; j++) {
-      for (int i = -1; i <= 1; i++) {
-        ivec2 cc = c2 + ivec2(i, j);
-        for (int b = 0; b < 3; b++) {
-        vec2 r = h2(cc, 41u + uint(b) * 7u);
-        vec2 r2 = h2(cc, 43u + uint(b) * 7u);
-        vec2 root = (vec2(cc) + r) * cell2;
-        float csd = bounded ? sd + dot(root - p, nrm) : -1e9;
-        if (csd > -cell * 0.2) continue;
-        if (b > 0 && csd < -cell2 * 1.3) continue;
-        // Near a bounded lawn's edge these become the long outward fur.
-        float rim = bounded ? smoothstep(-cell2 * 1.3, -cell * 0.2, csd) : 0.0;
-        float ang = -0.6 + (r2.x - 0.5) * 0.8;
-        vec2 d = normalize(mix(vec2(cos(ang), sin(ang)), normalize(nrm + (r - 0.5) * 1.1), rim * 0.8));
-        float L = cell2 * (0.6 + 0.4 * r2.y) * mix(g.grow, 1.0, rim);
-        vec2 v = p - root;
-        float t = clamp(dot(v, d) / L, 0.0, 1.0);
-        // A slight curve: blades bow as they rise.
-        vec2 bow = vec2(-d.y, d.x) * (t * t) * L * 0.12 * (r.x - 0.5);
-        float w = cell * 0.09 * (1.0 - 0.85 * t) * (1.0 + rim * 1.3);
-        float dist = length(v - d * t * L - bow);
-        float a = smoothstep(w + aa, w - aa * 0.5, dist) * (1.0 - g.mowed);
-        if (a <= 0.001) continue;
-        bool dark = r2.x < 0.3;
-        vec3 c = dark ? mix(lo, tallG, 0.35) * 0.92 : mix(tallG, hi * 1.08, 0.35 + 0.45 * t);
-        if (rim > 0.0) c = mix(c, mix(lo, tallG, 0.5 + 0.35 * t), rim);
-        bladeCol = bladeA > 0.0 ? mix(bladeCol, c, a) : (col.a > 0.0 ? mix(col.rgb, c, a) : c);
-        bladeA = max(bladeA, a);
-        }
-      }
-    }
-  }
-  if (bladeA > 0.0) {
-    if (col.a == 0.0) col = vec4(bladeCol, bladeA);
-    else col.rgb = mix(col.rgb, bladeCol, bladeA * (0.85 - 0.45 * bladeMowed) * (1.0 - featA));
-  }
+  vec3 ground = turf;
+  if (featA > 0.0) ground = mix(turf, featureColor(g.fcls, p, c * 3.0), featA);
 
-  // Fur: dense strands along a bounded lawn's edge, laid out in edge
-  // coordinates (along the edge, out from it), so the whole rim is ragged.
-  if (bounded && sd > -cell * 1.5 && sd < cell * 3.2) {
-    // Edge coordinate: distance along straight sides, arc length on the corners.
+  // The turf body stops a little inside the outline; blades and fur feather it.
+  float sdg = sd + c * 0.3 + (vnoise(p / (c * 0.9)) - 0.5) * c * 0.4;
+  float groundA = smoothstep(0.0, -aa * 2.0, sdg);
+  vec4 col = vec4(mix(bladeC, ground, groundA), max(groundA, ba));
+
+  // Fur: short, fine strands all round a bounded lawn's edge, laid out in
+  // edge coordinates (distance along straight sides, arc length on corners).
+  if (bounded && sd > -c * 2.0 && sd < c * 3.0) {
     vec2 heL = uBounds + 0.35;
     float rL = min(uBounds.x, uBounds.y) * 0.22;
     vec2 qc = abs(p) - (heL - rL);
     float u = (qc.x > 0.0 && qc.y > 0.0)
       ? atan(qc.y, qc.x) * rL + 997.0 * sign(p.x) + 491.0 * sign(p.y)
       : (qc.x > qc.y ? p.y : p.x);
-    float sp = cell * 0.3;
+    float sp = c * 0.22;
     float k0 = floor(u / sp);
-    for (int k = -4; k <= 4; k++) {
-      float kk = k0 + float(k);
-      uint ku = uint(int(kk) + 1048576);
+    for (int kk = -5; kk <= 5; kk++) {
+      float ki = k0 + float(kk);
+      uint ku = uint(int(ki) + 1048576);
       float hh = h01(uvec2(ku, 77u));
       float hh2 = h01(uvec2(ku, 91u));
-      float len = cell * (0.7 + 2.3 * hh * hh);
-      float sh = sd + cell * 0.7;
-      if (sh < 0.0 || sh > len) continue;
-      float t = sh / len;
-      float uc = (kk + 0.5 + (hh2 - 0.5)) * sp + (hh2 - 0.5) * 1.3 * sh;
-      float w = cell * 0.1 * (1.0 - 0.9 * t);
-      float a = smoothstep(w + aa, w - aa * 0.5, abs(u - uc));
+      float len = c * (0.9 + 1.7 * hh * hh);
+      float s = sd + c * 0.9;
+      if (s < 0.0 || s > len) continue;
+      float t = s / len;
+      float uc = (ki + 0.5 + (hh2 - 0.5) * 0.8) * sp + (hh2 - 0.5) * 0.9 * s;
+      float w = wid * (1.0 - 0.7 * t);
+      float a = smoothstep(w + aaW, w - aaW * 0.5, abs(u - uc));
       if (a <= 0.001) continue;
-      vec3 c = mix(mix(lo, tallG, 0.45), tallG * (1.0 + 0.15 * hh2), t) ;
-      if (col.a > 0.0) col.rgb = mix(col.rgb, c, a);
-      else col = vec4(c, a);
+      vec3 fc = tallC * mix(0.72, 1.12, hh2) * (0.85 + 0.25 * t);
+      col.rgb = col.a > 0.0 ? mix(col.rgb, fc, a) : fc;
       col.a = max(col.a, a);
     }
   }
-
   if (col.a > 0.0) {
     // Large, slow cloud shadows anchored to the ground; two octaves cross-fade with zoom.
     float lg = log2(max(uViewW, 8.0) * 0.7);

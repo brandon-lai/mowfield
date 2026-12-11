@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { LogOut, Menu, Moon, Sun, Volume2, VolumeX, Images, Trophy, Gamepad2, SlidersHorizontal } from "lucide-react";
+import { LogOut, Images, Trophy, Gamepad2, SlidersHorizontal } from "lucide-react";
+import { MenuIcon, MoonIcon, SoundOffIcon, SoundOnIcon, SunIcon } from "./HandIcons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -36,14 +37,14 @@ export function TopBar({ phase, onLeave }: { phase: "start" | "play"; onLeave: (
         </a>
         <div className="pointer-events-auto flex gap-2">
           <RoundButton label={prefs.muted ? "Turn sound on" : "Turn sound off"} onClick={() => setPrefs({ muted: !prefs.muted })}>
-            {prefs.muted ? <VolumeX /> : <Volume2 />}
+            {prefs.muted ? <SoundOffIcon /> : <SoundOnIcon />}
           </RoundButton>
           <RoundButton label={dark ? "Light theme" : "Dark theme"} onClick={() => setPrefs({ theme: dark ? "light" : "dark" })}>
-            {dark ? <Sun /> : <Moon />}
+            {dark ? <SunIcon /> : <MoonIcon />}
           </RoundButton>
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="secondary" size="icon" aria-label="Menu" className="card-float rounded-full bg-card" />}>
-              <Menu />
+              <MenuIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-52">
               <DropdownMenuItem onClick={() => setSoundOpen(true)}>

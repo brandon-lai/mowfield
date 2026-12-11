@@ -7,18 +7,20 @@ export interface MowerPalette {
   shade: string;
   lite: string;
   trim: string;
+  /** Merrowed border thread: a deep shade of the body. */
+  edge: string;
 }
 
 /** Player colours. Single-colour bodies with cream or grey trim; no colour pair imitates a real maker's livery. */
 export const PALETTES: MowerPalette[] = [
-  { body: "#c8402f", shade: "#9a2d22", lite: "#e2664f", trim: "#efe4c8" }, // tomato
-  { body: "#e58a2b", shade: "#b0631a", lite: "#f3a955", trim: "#f3ead2" }, // marigold
-  { body: "#4f8fc0", shade: "#356c95", lite: "#77afd6", trim: "#f1ead6" }, // sky
-  { body: "#d9a93a", shade: "#a87e22", lite: "#ecc663", trim: "#f6efd9" }, // mustard
-  { body: "#8a4f7d", shade: "#64355a", lite: "#a9709b", trim: "#f0e2e6" }, // plum
-  { body: "#2f8c84", shade: "#1f6660", lite: "#4fada4", trim: "#f2ead3" }, // teal
-  { body: "#e9dfc4", shade: "#c4b994", lite: "#f8f2df", trim: "#c8402f" }, // cream
-  { body: "#e07a6b", shade: "#b45a4d", lite: "#f09d8f", trim: "#f6ecd9" }, // coral
+  { body: "#c8402f", shade: "#9a2d22", lite: "#e2664f", trim: "#efe4c8", edge: "#6b1d17" }, // tomato
+  { body: "#e58a2b", shade: "#b0631a", lite: "#f3a955", trim: "#f3ead2", edge: "#7a420f" }, // marigold
+  { body: "#4f8fc0", shade: "#356c95", lite: "#77afd6", trim: "#f1ead6", edge: "#23496a" }, // sky
+  { body: "#d9a93a", shade: "#a87e22", lite: "#ecc663", trim: "#f6efd9", edge: "#6d5013" }, // mustard
+  { body: "#8a4f7d", shade: "#64355a", lite: "#a9709b", trim: "#f0e2e6", edge: "#43203b" }, // plum
+  { body: "#2f8c84", shade: "#1f6660", lite: "#4fada4", trim: "#f2ead3", edge: "#12443f" }, // teal
+  { body: "#e9dfc4", shade: "#c4b994", lite: "#f8f2df", trim: "#c8402f", edge: "#776a45" }, // cream
+  { body: "#e07a6b", shade: "#b45a4d", lite: "#f09d8f", trim: "#f6ecd9", edge: "#7c372d" }, // coral
 ];
 
 export const INK = "#2e2620";
@@ -28,6 +30,7 @@ const TYRE = "#2b2826";
 const SEAT = "#3b332e";
 const GLASS = "#a9cdd6";
 const CORD = "#e58a2b";
+const ACCENT = "#f2c14e";
 
 type C = CanvasRenderingContext2D;
 
@@ -44,15 +47,49 @@ function shape(c: C, fill: string, lw: number) {
   c.stroke();
 }
 
+/**
+ * The raised-patch bevel: a light band along each part's top edge and a
+ * shaded band along its bottom (inside the part, minus itself shifted), so
+ * every piece reads as padded satin stitching rather than a flat fill.
+ */
+function bevel(c: C, P: Path2D, d: number) {
+  c.save();
+  c.clip(P);
+  const lite = new Path2D();
+  lite.rect(-9, -9, 18, 18);
+  lite.addPath(P, new DOMMatrix().translate(d * 0.35, d));
+  c.fillStyle = "rgba(255,244,222,0.34)";
+  c.fill(lite, "evenodd");
+  const dark = new Path2D();
+  dark.rect(-9, -9, 18, 18);
+  dark.addPath(P, new DOMMatrix().translate(-d * 0.35, -d * 1.3));
+  c.fillStyle = "rgba(42,16,8,0.3)";
+  c.fill(dark, "evenodd");
+  c.restore();
+}
+
+function finish(c: C, P: Path2D, fill: string, lw: number) {
+  c.fillStyle = fill;
+  c.fill(P);
+  bevel(c, P, lw * 1.9);
+  c.lineWidth = lw;
+  c.strokeStyle = INK;
+  c.stroke(P);
+}
+
 function box(c: C, x: number, y: number, w: number, h: number, r: number, fill: string, lw: number) {
   rr(c, x - w / 2, y - h / 2, w, h, r);
-  shape(c, fill, lw);
+  const P = new Path2D();
+  P.roundRect(x - w / 2, y - h / 2, w, h, Math.min(r, w / 2, h / 2));
+  finish(c, P, fill, lw);
 }
 
 function disc(c: C, x: number, y: number, r: number, fill: string, lw: number) {
   c.beginPath();
   c.arc(x, y, r, 0, Math.PI * 2);
-  shape(c, fill, lw);
+  const P = new Path2D();
+  P.arc(x, y, r, 0, Math.PI * 2);
+  finish(c, P, fill, lw);
 }
 
 function wheel(c: C, x: number, y: number, len: number, wid: number, lw: number) {
@@ -155,7 +192,7 @@ function deckUnder(c: C, x: number, wid: number, len: number, p: MowerPalette, l
 }
 
 /** A reel cylinder seen from above: a drum with helical blade lines. */
-function reel(c: C, x: number, y: number, len: number, wid: number, p: MowerPalette, lw: number) {
+function reel(c: C, x: number, y: number, len: number, wid: number, p: MowerPalette, lw: number, caps = true) {
   box(c, x, y, len, wid, len * 0.35, METAL, lw);
   c.save();
   rr(c, x - len / 2, y - wid / 2, len, wid, len * 0.35);
@@ -169,6 +206,7 @@ function reel(c: C, x: number, y: number, len: number, wid: number, p: MowerPale
     c.stroke();
   }
   c.restore();
+  if (!caps) return;
   box(c, x, y - wid / 2 - len * 0.12, len * 1.15, len * 0.36, len * 0.12, p.body, lw);
   box(c, x, y + wid / 2 + len * 0.12, len * 1.15, len * 0.36, len * 0.12, p.body, lw);
 }
@@ -181,13 +219,17 @@ export interface DrawOpts {
 }
 
 export const DRAW: ((c: C, p: MowerPalette, o: DrawOpts) => void)[] = [
-  // 1 Push reel mower
+  // 1 Push reel mower: a chunky T of a patch, so it reads at its small real
+  // size: a filled handle stem and grip, a body with a grey reel window and a
+  // yellow motor plate, dark wheels at the corners.
   (c, p, { lw }) => {
-    handle(c, -0.15, 0.85, 0.6, lw);
-    wheel(c, 0.08, -0.42, 0.42, 0.14, lw);
-    wheel(c, 0.08, 0.42, 0.42, 0.14, lw);
-    reel(c, 0.2, 0, 0.32, 0.66, p, lw);
-    box(c, -0.12, 0, 0.12, 0.5, 0.05, p.shade, lw);
+    box(c, -0.56, 0, 0.82, 0.18, 0.07, p.body, lw);
+    box(c, -0.99, 0, 0.2, 0.8, 0.09, p.body, lw);
+    box(c, -1.0, 0, 0.09, 0.52, 0.04, SEAT, lw * 0.7);
+    for (const sx of [-0.06, 0.36]) for (const sy of [-0.5, 0.5]) box(c, sx, sy, 0.22, 0.18, 0.06, TYRE, lw);
+    box(c, 0.15, 0, 0.66, 0.9, 0.14, p.body, lw);
+    reel(c, 0.27, 0, 0.26, 0.6, p, lw, false);
+    box(c, -0.05, 0, 0.16, 0.52, 0.05, ACCENT, lw);
   },
   // 2 Corded electric mower
   (c, p, { lw }) => {
@@ -597,13 +639,13 @@ export function embroider(cv: HTMLCanvasElement, pal: MowerPalette) {
   const c = cv.getContext("2d")!;
   c.setTransform(1, 0, 0, 1, 0, 0);
   if (px >= 40) {
-    const gap = Math.max(2, px / 90);
+    const gap = Math.max(2, px / 72);
     c.save();
     c.globalCompositeOperation = "source-atop";
     c.lineWidth = gap * 0.45;
     for (let i = -px; i < px * 2; i += gap) {
       const k = Math.round(i / gap);
-      c.strokeStyle = k % 2 ? "rgba(255,246,225,0.13)" : "rgba(40,20,10,0.12)";
+      c.strokeStyle = k % 2 ? "rgba(255,246,225,0.17)" : "rgba(40,20,10,0.15)";
       c.beginPath();
       c.moveTo(i, 0);
       c.lineTo(i - px, px);
@@ -612,13 +654,13 @@ export function embroider(cv: HTMLCanvasElement, pal: MowerPalette) {
     c.restore();
   }
   // Thread border: the silhouette, grown by a few pixels, laid underneath.
-  const r = Math.max(1, Math.round(px / 70));
+  const r = Math.max(1, Math.round(px / 42));
   const sil = document.createElement("canvas");
   sil.width = sil.height = px;
   const sc = sil.getContext("2d")!;
   sc.drawImage(cv, 0, 0);
   sc.globalCompositeOperation = "source-in";
-  sc.fillStyle = pal.shade;
+  sc.fillStyle = pal.edge;
   sc.fillRect(0, 0, px, px);
   c.save();
   c.globalCompositeOperation = "destination-over";
@@ -629,7 +671,7 @@ export function embroider(cv: HTMLCanvasElement, pal: MowerPalette) {
   }
   c.restore();
   // Merrow stitches on the border: short dark ticks, only where there's room to see them.
-  if (px >= 96) {
+  if (px >= 64) {
     c.save();
     c.globalCompositeOperation = "source-atop";
     const ring = document.createElement("canvas");
