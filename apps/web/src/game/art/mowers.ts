@@ -68,9 +68,62 @@ function bevel(c: C, P: Path2D, d: number) {
   c.restore();
 }
 
-function finish(c: C, P: Path2D, fill: string, lw: number) {
+type Part = { x: number; y: number; w: number; h: number; round?: boolean };
+
+/**
+ * Satin stitch and puff inside one part: threads laid across the part's short
+ * axis (as satin is sewn), alternating sheen and shade, over a cushion that is
+ * lighter in the middle and darker toward the edges.
+ */
+function satin(c: C, P: Path2D, g: Part, lw: number) {
+  c.save();
+  c.clip(P);
+  const along = g.round ? Math.PI / 4 : g.w >= g.h ? 0 : Math.PI / 2;
+  const half = Math.max(g.w, g.h) / 2 + lw * 4;
+  const short = g.round ? g.w : Math.min(g.w, g.h);
+  // Puff: a cushion across the short axis (or a dome on round parts).
+  let grad: CanvasGradient;
+  if (g.round) {
+    grad = c.createRadialGradient(g.x - g.w * 0.12, g.y - g.w * 0.16, 0, g.x, g.y, g.w * 0.55);
+  } else {
+    const nx = -Math.sin(along), ny = Math.cos(along);
+    grad = c.createLinearGradient(g.x - nx * short / 2, g.y - ny * short / 2, g.x + nx * short / 2, g.y + ny * short / 2);
+  }
+  if (g.round) {
+    grad.addColorStop(0, "rgba(255,246,226,0.30)");
+    grad.addColorStop(0.55, "rgba(255,246,226,0)");
+    grad.addColorStop(1, "rgba(40,16,8,0.32)");
+  } else {
+    grad.addColorStop(0, "rgba(40,16,8,0.30)");
+    grad.addColorStop(0.32, "rgba(255,246,226,0.16)");
+    grad.addColorStop(0.5, "rgba(255,246,226,0.24)");
+    grad.addColorStop(0.75, "rgba(40,16,8,0.04)");
+    grad.addColorStop(1, "rgba(40,16,8,0.34)");
+  }
+  c.fillStyle = grad;
+  c.fillRect(g.x - half, g.y - half, half * 2, half * 2);
+  // Threads: fine parallel strokes across the short axis, slightly slanted.
+  const gap = lw * 1.25;
+  const th = along + Math.PI / 2 + 0.22;
+  const ux = Math.cos(th), uy = Math.sin(th);
+  const vx = -uy, vy = ux;
+  c.lineWidth = gap * 0.5;
+  c.lineCap = "round";
+  let k = 0;
+  for (let t = -half; t <= half; t += gap, k++) {
+    c.strokeStyle = k % 2 ? "rgba(255,248,230,0.20)" : "rgba(36,16,8,0.16)";
+    c.beginPath();
+    c.moveTo(g.x + vx * t - ux * half, g.y + vy * t - uy * half);
+    c.lineTo(g.x + vx * t + ux * half, g.y + vy * t + uy * half);
+    c.stroke();
+  }
+  c.restore();
+}
+
+function finish(c: C, P: Path2D, fill: string, lw: number, g?: Part) {
   c.fillStyle = fill;
   c.fill(P);
+  if (g) satin(c, P, g, lw);
   bevel(c, P, lw * 1.9);
   c.lineWidth = lw;
   c.strokeStyle = INK;
@@ -81,7 +134,7 @@ function box(c: C, x: number, y: number, w: number, h: number, r: number, fill: 
   rr(c, x - w / 2, y - h / 2, w, h, r);
   const P = new Path2D();
   P.roundRect(x - w / 2, y - h / 2, w, h, Math.min(r, w / 2, h / 2));
-  finish(c, P, fill, lw);
+  finish(c, P, fill, lw, { x, y, w, h });
 }
 
 function disc(c: C, x: number, y: number, r: number, fill: string, lw: number) {
@@ -89,7 +142,7 @@ function disc(c: C, x: number, y: number, r: number, fill: string, lw: number) {
   c.arc(x, y, r, 0, Math.PI * 2);
   const P = new Path2D();
   P.arc(x, y, r, 0, Math.PI * 2);
-  finish(c, P, fill, lw);
+  finish(c, P, fill, lw, { x, y, w: r * 2, h: r * 2, round: true });
 }
 
 function wheel(c: C, x: number, y: number, len: number, wid: number, lw: number) {
@@ -629,30 +682,14 @@ export function renderMower(tier: number, color: number, px: number, t = 0): HTM
 }
 
 /**
- * The patch finish shared by every mower: a satin-stitch sheen across the
- * fills and a merrowed thread border in the body's dark shade, so the set reads
- * as embroidered patches sewn onto the lawn. Small sprites get the border only;
- * stitches finer than a pixel would just be noise.
+ * The patch finish shared by every mower: a merrowed thread border in the
+ * body's dark shade, so the set reads as embroidered patches sewn onto the
+ * lawn. (Each part carries its own satin and puff; see satin().)
  */
 export function embroider(cv: HTMLCanvasElement, pal: MowerPalette) {
   const px = cv.width;
   const c = cv.getContext("2d")!;
   c.setTransform(1, 0, 0, 1, 0, 0);
-  if (px >= 40) {
-    const gap = Math.max(2, px / 72);
-    c.save();
-    c.globalCompositeOperation = "source-atop";
-    c.lineWidth = gap * 0.45;
-    for (let i = -px; i < px * 2; i += gap) {
-      const k = Math.round(i / gap);
-      c.strokeStyle = k % 2 ? "rgba(255,246,225,0.17)" : "rgba(40,20,10,0.15)";
-      c.beginPath();
-      c.moveTo(i, 0);
-      c.lineTo(i - px, px);
-      c.stroke();
-    }
-    c.restore();
-  }
   // Thread border: the silhouette, grown by a few pixels, laid underneath.
   const r = Math.max(1, Math.round(px / 42));
   const sil = document.createElement("canvas");

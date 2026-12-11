@@ -136,7 +136,7 @@ St smoothState(vec2 p, float edgeNoise, float edgeW) {
 // sunlit (top-right). Lawn is sampled from the visual reference's captures:
 // it shifts from blue-green in shadow to yellow-green in sun.
 void grassPal(int c, out vec3 lo, out vec3 mid, out vec3 hi, out float len) {
-  lo = vec3(0.165, 0.420, 0.160); mid = vec3(0.420, 0.640, 0.165); hi = vec3(0.680, 0.780, 0.300); len = 1.0;
+  lo = vec3(0.155, 0.405, 0.150); mid = vec3(0.400, 0.640, 0.160); hi = vec3(0.610, 0.790, 0.190); len = 1.0;
   if (c == 0) { // clover: cooler, rounder, shorter
     lo = vec3(0.14, 0.37, 0.17); mid = vec3(0.30, 0.53, 0.20); hi = vec3(0.50, 0.67, 0.25); len = 0.8;
   } else if (c == 2) { // tall grass: deeper and longer
@@ -228,7 +228,10 @@ float lawnSd(vec2 p, out vec2 n) {
   float e = 0.02;
   float d = sdRoundRect(p, he, r);
   n = normalize(vec2(sdRoundRect(p + vec2(e, 0.0), he, r) - d, sdRoundRect(p + vec2(0.0, e), he, r) - d) + 1e-6);
-  return d + (fbm(p / 5.0 + 3.1) - 0.5) * 0.6 + (vnoise(p * 0.9) - 0.5) * 0.15;
+  float s = min(uBounds.x, uBounds.y);
+  // Hand-painted outline: long, gentle slopes plus a smaller wobble.
+  float slope = (fbm(p / (s * 0.45) + 9.7) - 0.5) * s * 0.10;
+  return d + slope + (fbm(p / 5.0 + 3.1) - 0.5) * 0.9 + (vnoise(p * 0.9) - 0.5) * 0.15;
 }
 
 float aaW;
@@ -323,13 +326,16 @@ void main() {
   float en = (vnoise(p / (c * 1.3)) - 0.5) * 0.06;
   St g = smoothState(p + warp, en, edgeW);
 
-  // Light: a broad diagonal from deep green (bottom-left) to sunlit
-  // yellow-green (top-right), anchored to a bounded lawn or to the screen,
-  // with a slow world-anchored drift on top.
+  // Light: mostly left to right, deep green at bottom-left and sunlit
+  // yellow-green at top-right (top-left stays mid-dark), anchored to a bounded
+  // lawn or to the screen. Soft lighter and darker clouds of turf, a few
+  // hundred px across, mottle it.
   vec2 lp = bounded ? p / (2.0 * uBounds) : (frag / uRes - 0.5);
-  float key = 0.76 + 1.15 * dot(lp, vec2(0.74, -0.67));
+  float key = 0.70 + 1.25 * dot(lp, vec2(0.93, -0.36));
+  float ms = bounded ? min(uBounds.x, uBounds.y) * 0.28 : uTexel * 14.0;
   float big = fbm(p / (uTexel * 20.0) + 7.0);
-  float k = clamp(key + (big - 0.5) * 0.4, 0.0, 1.0);
+  float mot = fbm(p / ms + 23.0);
+  float k = clamp(key + (big - 0.5) * 0.25 + (mot - 0.5) * 0.35, 0.0, 1.0);
   float m = g.mowed;
   vec3 tallC = ramp(g.lo, g.mid, g.hi, k);
   // Mown grass is the same turf, lighter and yellower: further up the ramp.
@@ -350,7 +356,7 @@ void main() {
   float lenK = cut ? mix(0.55, 0.9, g01) : min(g.len, 1.3);
   float jit = cut ? 0.22 : 0.5;
   float su = c * 2.5;
-  float wid = max(c * 0.12, uWpp * 0.32);
+  float wid = max(c * 0.17, uWpp * 0.4);
   float bz = -1.0, bt = 0.0, ba = 0.0;
   if (featA < 0.99) {
     bladeLayer(pr, D, su, c, jit, lenK, wid, 1u, sd, nrm, bounded, bz, bt, ba);
@@ -358,14 +364,15 @@ void main() {
   }
   bz = max(bz, 0.0);
   // Between blades is shadowed turf, never a flat fill; mown turf is flatter.
-  vec3 gapC = baseC * mix(0.64, 0.84, m);
-  float sh = mix(0.86, 1.24, bz) * (0.86 + 0.26 * bt);
-  sh = mix(sh, mix(0.94, 1.12, bz) * (0.96 + 0.08 * bt), m);
+  // Broad, soft strokes: little light-to-dark spread (ref luma SD ~6-10).
+  vec3 gapC = baseC * mix(0.84, 0.92, m);
+  float sh = mix(0.93, 1.09, bz) * (0.95 + 0.10 * bt);
+  sh = mix(sh, mix(0.97, 1.05, bz) * (0.98 + 0.04 * bt), m);
   vec3 bladeC = baseC * sh;
   vec3 turf = mix(gapC, bladeC, ba);
   if (m < 0.5 && featA < 0.5) {
     float ta = tuftLayer(pr, normalize(vec2(0.18, -1.0)), c * 2.3, c * 4.5, wid * 1.15, 101u, sd, nrm, bounded);
-    turf = mix(turf, tallC * vec3(0.56, 0.58, 0.46), ta * 0.8 * (1.0 - 2.0 * m));
+    turf = mix(turf, tallC * vec3(0.78, 0.80, 0.70), ta * 0.6 * (1.0 - 2.0 * m));
   }
   ba *= 1.0 - featA;
 
@@ -393,7 +400,8 @@ void main() {
       uint ku = uint(int(ki) + 1048576);
       float hh = h01(uvec2(ku, 77u));
       float hh2 = h01(uvec2(ku, 91u));
-      float len = c * (0.9 + 1.7 * hh * hh);
+      float run = vnoise(vec2(u / (c * 6.0), 3.0));
+      float len = c * (0.5 + 1.5 * hh * hh) * (0.55 + 0.9 * run);
       float s = sd + c * 0.9;
       if (s < 0.0 || s > len) continue;
       float t = s / len;
@@ -427,8 +435,9 @@ void main() {
   // A bounded lawn floats on the page with a soft shadow below and to the right.
   if (bounded && col.a < 1.0) {
     vec2 sn;
-    float ssd = lawnSd(p - vec2(0.25, 0.55), sn);
-    float sh = (1.0 - smoothstep(-0.3, 2.2, ssd)) * 0.2 * (1.0 - 0.4 * uDark);
+    // No halo: only a faint contact shade under the bottom edge.
+    float ssd = lawnSd(p - vec2(0.0, 0.45), sn);
+    float sh = (1.0 - smoothstep(-0.2, 0.9, ssd)) * 0.07 * smoothstep(0.2, 0.9, sn.y) * (1.0 - 0.4 * uDark);
     vec3 shc = uPage * 0.62;
     float a = col.a + sh * (1.0 - col.a);
     vec3 rgb = (col.rgb * col.a + shc * sh * (1.0 - col.a)) / max(a, 1e-4);
