@@ -2,7 +2,10 @@
   "name": "mowfield",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "npm run dev -w @mowfield/web",
     "build": "npm run build -w @mowfield/web",

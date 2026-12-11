@@ -81,6 +81,8 @@ export interface Stroke {
   w: number;
   dir: number;
   tick: number;
+  /** Tier of the mower when it cut, so clients skip the same uncuttable tiles. */
+  tier?: number;
 }
 
 export interface Pile {
@@ -653,6 +655,7 @@ export class Field {
     st.x1 = Math.fround(st.x1);
     st.y1 = Math.fround(st.y1);
     st.w = Math.fround(st.w);
+    st.tier = m.tier;
     this.strokes.push(st);
     const now = st.tick * this.dt;
     let gain = 0;

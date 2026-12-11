@@ -230,3 +230,35 @@ describe("server host", () => {
     expect(s.tickMsP99).toBeGreaterThan(0);
   });
 });
+
+describe("client mirror", () => {
+  it("re-rasterizes the server's strokes tile for tile", async () => {
+    const { ClientMirror } = await import("../src/client");
+    const c = new ClientMirror(() => 0);
+    const h = new Host({ seed: SEED, mode: "classic", send: (_cid, b) => c.onMessage(b) });
+    h.onMessage(1, encodeJoin("me", MODE.classic, 1.6, ""));
+    let a = 0;
+    for (let i = 0; i < 30 * 40; i++) {
+      if (i % 20 === 0) h.onMessage(1, encodeInput((a += 0.7), 1, 0, 0));
+      h.tick();
+    }
+    let compared = 0;
+    let mismatched = 0;
+    let mowed = 0;
+    for (const [key, cc] of c.tiles.chunks) {
+      const sc = h.field.tiles.chunks.get(key);
+      for (let i = 0; i < cc.data.length; i += 3) {
+        compared++;
+        const sm = sc ? sc.data[i + 2] : 0;
+        if (cc.data[i + 2] & 0x80) mowed++;
+        if ((cc.data[i + 2] & 0x80) !== (sm & 0x80) || ((sm & 0x80) && (cc.data[i] !== sc!.data[i] || cc.data[i + 1] !== sc!.data[i + 1] || cc.data[i + 2] !== sm))) mismatched++;
+      }
+    }
+    expect(compared).toBeGreaterThanOrEqual(4096 * 4);
+    expect(mowed).toBeGreaterThan(200);
+    expect(mismatched).toBe(0);
+    expect(c.me()).not.toBeNull();
+    expect(c.board.length).toBeGreaterThan(0);
+    expect(c.tilesCut).toBe(h.field.mowers.get(c.myId)!.tilesCut);
+  });
+});

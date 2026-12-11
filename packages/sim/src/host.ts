@@ -277,6 +277,19 @@ export class Host {
       s.chunks.delete(key);
       w.u8w(S2C.Drop).u8w(k).i16(cx).i16(cy);
     }
+    // Strokes go to every chunk the client holds, which can reach past the view.
+    const hb = { x0: rk.x0, y0: rk.y0, x1: rk.x1, y1: rk.y1 };
+    for (const key of s.chunks) {
+      const k = Math.floor(key / 4294967296);
+      const rest = key - k * 4294967296;
+      const cx = Math.floor(rest / 65536) - 32768;
+      const cy = (rest % 65536) - 32768;
+      const span = CHUNK << k;
+      hb.x0 = Math.min(hb.x0, cx * span);
+      hb.y0 = Math.min(hb.y0, cy * span);
+      hb.x1 = Math.max(hb.x1, (cx + 1) * span);
+      hb.y1 = Math.max(hb.y1, (cy + 1) * span);
+    }
 
     // Mowers in view.
     const vis: Mower[] = [];
@@ -313,9 +326,9 @@ export class Host {
       const maxX = Math.max(st.x0, st.kind === 0 ? st.x1 : st.x0) + r;
       const minY = Math.min(st.y0, st.kind === 0 ? st.y1 : st.y0) - r;
       const maxY = Math.max(st.y0, st.kind === 0 ? st.y1 : st.y0) + r;
-      if (maxX < rk.x0 || minX > rk.x1 || maxY < rk.y0 || minY > rk.y1) continue;
+      if (maxX < hb.x0 || minX > hb.x1 || maxY < hb.y0 || minY > hb.y1) continue;
       ns++;
-      sw.u16(st.id).u8w(st.kind).u8w(st.dir).u32(st.tick);
+      sw.u16(st.id).u8w(st.kind).u8w(st.dir).u8w(st.tier ?? 1).u32(st.tick);
       sw.f32(st.x0).f32(st.y0).f32(st.x1).f32(st.y1).f32(st.w);
     }
     w.u16(ns).bytes(sw.done());
