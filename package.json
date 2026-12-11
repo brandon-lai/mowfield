@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "npm run dev -w @mowfield/web",
     "build": "npm run build -w @mowfield/web",
-    "test": "npm test -w @mowfield/sim",
+    "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   }
 }

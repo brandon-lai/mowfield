@@ -1,0 +1,19 @@
+{
+  "name": "@mowfield/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler@4.162.0 dev --port 8800 --inspector-port 8801",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@mowfield/sim": "*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261209.1",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12"
+  }
+}

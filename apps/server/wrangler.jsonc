@@ -1,0 +1,22 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "mowfield-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [
+      { "name": "FIELD", "class_name": "FieldDO" },
+      { "name": "REGISTRY", "class_name": "RegistryDO" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FieldDO", "RegistryDO"] }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "mowfield-db", "database_id": "d287ca7d-b979-40a8-8716-4d0278bc9f00", "migrations_dir": "migrations" }
+  ],
+  // GIT_SHA is set at deploy time: wrangler deploy --var GIT_SHA:$(git rev-parse HEAD)
+  "vars": { "GIT_SHA": "dev", "WEB_ORIGIN": "https://mowfield.vercel.app" },
+  "dev": { "port": 8800, "inspector_port": 8801 }
+}

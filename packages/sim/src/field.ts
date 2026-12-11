@@ -390,6 +390,19 @@ export class Field {
     if (this.tick % (T.TICK_HZ * 10) === 0) this.housekeeping();
   }
 
+  /**
+   * Jump the clock forward without simulating, for a field that slept with no
+   * players. Regrowth is computed from mow times, so the lawn catches up on
+   * its own; nothing moves while no one is watching.
+   */
+  advance(seconds: number) {
+    const n = Math.max(0, Math.round(seconds / this.dt));
+    if (!n) return;
+    this.tick += n;
+    this.now = this.tick * this.dt;
+    this.housekeeping();
+  }
+
   private housekeeping() {
     this.tiles.evict(this.now);
     for (const [id, until] of this.broken) if (until < this.now) this.broken.delete(id);
