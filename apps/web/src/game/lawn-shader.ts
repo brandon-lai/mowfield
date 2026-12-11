@@ -1,6 +1,10 @@
 // The lawn: one full-screen fragment shader over a toroidal tile-state texture.
 // Written for Mowfield from first principles (hashed blade segments, value-noise
 // fBm for drifting cloud shadows); see CREDITS for the methods it draws on.
+import { RIVER } from "@mowfield/sim";
+import { WORLD_GLSL } from "./world-glsl";
+
+const RIVER_RING = RIVER.ring;
 
 export const VERT = /* glsl */ `#version 300 es
 in vec2 aPos;
@@ -29,6 +33,7 @@ uniform vec3 uPage;      // page colour (bounded lawn sits on it)
 uniform float uRegrow;   // regrow time multiplier (shader only)
 uniform float uTiltC;    // cos(camera pitch): depth foreshortening at the centre
 uniform float uTiltB;    // keystone per drawing-buffer px (view.ts: K * c / half height)
+uniform float uOrbit;    // 0..1: the camera is out in Orbit, where the ground curves away
 
 out vec4 outColor;
 
@@ -57,6 +62,8 @@ float fbm(vec2 p) {
   for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.3); a *= 0.5; }
   return s / 0.9375;
 }
+
+${WORLD_GLSL}
 
 // ---------- tile state ----------
 const float REGROW[8] = float[8](30.0, 60.0, 90.0, 90.0, 120.0, 180.0, 240.0, 60.0);
@@ -93,7 +100,7 @@ void texel(ivec2 ti, out int cls, out float cover, out float fade, out float gro
 // averaged over the mowed texels only, so a stripe keeps its own shade right
 // up to its edge, and the mow direction comes from the strongest mowed texel
 // (averaging opposite passes would cancel it out).
-struct St { float mowed; float grow; float tone; vec2 dir; float feat; int fcls; float len; vec3 lo; vec3 mid; vec3 hi; };
+struct St { float mowed; float grow; float tone; vec2 dir; float feat; int fcls; float len; float wf; vec3 lo; vec3 mid; vec3 hi; };
 
 void grassPal(int c, out vec3 lo, out vec3 mid, out vec3 hi, out float len);
 
@@ -102,7 +109,7 @@ St smoothState(vec2 p, float edgeNoise, float edgeW) {
   ivec2 i0 = ivec2(floor(g));
   vec2 f = fract(g);
   St r;
-  r.grow = 0.0; r.tone = 0.0; r.dir = vec2(0.0); r.feat = 0.0; r.fcls = 8; r.len = 0.0;
+  r.grow = 0.0; r.tone = 0.0; r.dir = vec2(0.0); r.feat = 0.0; r.fcls = 8; r.len = 0.0; r.wf = 0.0;
   r.lo = vec3(0.0); r.mid = vec3(0.0); r.hi = vec3(0.0);
   float cov = 0.0, fade = 0.0, bestF = 0.0, bestC = 0.0, growM = 0.0;
   for (int k = 0; k < 4; k++) {
@@ -197,12 +204,15 @@ void palAt(vec2 q, inout St r) {
   for (int k = 0; k < 4; k++) {
     ivec2 o = ivec2(k & 1, k >> 1);
     float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
-    int cls = int(texelFetch(uState, (i0 + o) & ivec2(511), 0).a & 15u);
-    if (cls >= 8) cls = 1;
+    uint a = texelFetch(uState, (i0 + o) & ivec2(511), 0).a;
+    int cls = int(a & 15u);
+    // Under a feature, the ring's own grass (a bed in wheat is ringed by wheat).
+    if (cls >= 8) cls = RL_GRASS[int((a >> 4u) & 7u) % 6];
     vec3 lo, mid, hi; float len;
     grassPal(cls, lo, mid, hi, len);
     r.lo += w * lo; r.mid += w * mid; r.hi += w * hi;
     r.len += w * len;
+    if (cls == 3) r.wf += w;
   }
 }
 
@@ -321,47 +331,310 @@ vec3 featureColor(int c, vec2 p, float cell) {
     }
     return col;
   }
-  if (c == 9 || c == 14) { // pond, river: still water with slow highlights
-    vec2 flow = c == 14 ? vec2(uTime * 0.25 * uWind, 0.0) : vec2(uTime * 0.04 * uWind);
-    float w = fbm(p / (cell * 5.0) + flow);
-    vec3 deep = c == 14 ? vec3(0.22, 0.45, 0.50) : vec3(0.22, 0.45, 0.40);
-    vec3 lite = c == 14 ? vec3(0.42, 0.66, 0.68) : vec3(0.36, 0.60, 0.53);
-    vec3 col = mix(deep, lite, smoothstep(0.35, 0.75, w));
-    float glint = smoothstep(0.70, 0.74, vnoise(p / (cell * 1.3) + flow * 3.0));
-    return mix(col, vec3(0.80, 0.90, 0.86), glint * 0.35);
+  // c == 10, Backyard path: stepping stones in fine gravel
+  vec2 q = p / (cell * 2.2);
+  ivec2 ci = ivec2(floor(q));
+  float best = 9.0, second = 9.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    ivec2 cc = ci + ivec2(i, j);
+    vec2 o = vec2(cc) + 0.2 + 0.6 * h2(cc, 5u);
+    float d = length(q - o);
+    if (d < best) { second = best; best = d; } else if (d < second) second = d;
   }
-  if (c == 10) { // path: stepping stones in fine gravel
-    vec2 q = p / (cell * 2.2);
-    ivec2 ci = ivec2(floor(q));
-    float best = 9.0, second = 9.0;
+  float edge = smoothstep(0.02, 0.12, second - best);
+  vec3 gravel = mix(vec3(0.66, 0.60, 0.50), vec3(0.74, 0.68, 0.57), vnoise(p / (cell * 0.35)));
+  vec3 stone = mix(vec3(0.80, 0.75, 0.64), vec3(0.88, 0.84, 0.74), n);
+  return mix(gravel, stone, edge);
+}
+
+// Light comes from the top right of the screen; world y grows down the screen.
+const vec2 LIGHT = vec2(0.6, -0.8);
+
+float sdBox(vec2 p, vec2 b) {
+  vec2 d = abs(p) - b;
+  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+// Water shared by ponds and rivers: depth t (0 at the edge, 1 deep), a slow
+// sky reflection, glints, and streaks along the flow for rivers.
+vec3 water(vec2 p, float s, float t, vec2 flow, bool river) {
+  vec3 shallow = vec3(0.38, 0.59, 0.53);
+  vec3 deep = river ? vec3(0.13, 0.33, 0.40) : vec3(0.12, 0.30, 0.33);
+  vec3 col = mix(shallow, deep, smoothstep(0.0, 1.0, t));
+  vec2 drift = vec2(uTime * 0.03 * uWind);
+  col = mix(col, vec3(0.66, 0.81, 0.80), smoothstep(0.55, 0.85, fbm(p / (s * 7.0) + drift)) * 0.28 * t);
+  if (river) {
+    vec2 nv = vec2(-flow.y, flow.x);
+    float st = vnoise(vec2(dot(p, flow) / (s * 3.0) - uTime * 0.5 * uWind, dot(p, nv) / (s * 0.3)));
+    col = mix(col, vec3(0.62, 0.79, 0.78), smoothstep(0.62, 0.9, st) * 0.35);
+  }
+  float glint = smoothstep(0.72, 0.76, vnoise(p / (s * 0.5) + drift * 6.0));
+  return mix(col, vec3(0.86, 0.93, 0.90), glint * 0.4 * t);
+}
+
+// Every world feature at p, drawn from its true shape (world-glsl.ts). rgb +
+// coverage; turfMul darkens the grass around it (cast shadows, contact shade).
+vec4 featureLayer(vec2 p, int k, float lw, float c, out float turfMul) {
+  turfMul = 1.0;
+  vec4 outc = vec4(0.0);
+  if (plainSeed()) return outc;
+  float s = exp2(float(k));
+  // Blade-scale rag: grass grows a little over every edge.
+  float fr = (vnoise(p / (c * 1.1)) - 0.5) * c * 1.6;
+
+  if (k == ${RIVER_RING}) {
+    vec2 flow;
+    float rd = riverDist(p, flow);
+    float bank = 1.1 * s;
+    if (rd < bank + 2.0 * c) {
+      float a = smoothstep(lw, -lw, rd - bank + fr * 0.7);
+      // dry pebble bank -> wet mud -> water
+      vec3 dry = mix(vec3(0.62, 0.55, 0.40), vec3(0.72, 0.65, 0.49), vnoise(p / (s * 0.5)));
+      dry *= 0.9 + 0.12 * smoothstep(0.55, 0.75, vnoise(p / (s * 0.16)));
+      vec3 col = mix(vec3(0.38, 0.32, 0.23), dry, smoothstep(-0.1 * s, 0.7 * s, rd));
+      float wm = smoothstep(lw, -lw, rd + 0.15 * s);
+      if (wm > 0.0) {
+        vec2 fl2;
+        float shadeD = riverDist(p + LIGHT * 1.2 * s, fl2);
+        vec3 w = water(p, s, clamp(-rd / (2.2 * s), 0.0, 1.0), flow, true);
+        w *= 1.0 - 0.22 * smoothstep(-0.6 * s, 0.2 * s, shadeD); // the bank shades the water on the sunny side
+        w = mix(w, vec3(0.78, 0.86, 0.80), smoothstep(0.12 * s, 0.0, abs(rd + 0.2 * s)) * 0.3);
+        col = mix(col, w, wm);
+      }
+      outc = vec4(col, a);
+      turfMul *= 1.0 - 0.12 * smoothstep(bank + 0.8 * s, bank, rd);
+    }
+  }
+
+  Feat ft;
+  float F = featCellSize(k);
+  if (!featCell(k, ivec2(floor(p / F)), ft)) return outc;
+  float sv = s * ft.fs; // visual scale for heights and post spacing
+  int kind = ft.kind;
+  vec3 col = vec3(0.0);
+  float a = 0.0;
+
+  if (kind == 8) { // flower bed
+    float d = featDist(ft, p, 1.0);
+    if (d > 2.0 * s) return outc;
+    a = smoothstep(lw, -lw, d + fr * 0.6);
+    turfMul *= 1.0 - 0.14 * smoothstep(0.7 * s, 0.0, d);
+    col = featureColor(8, p, c * 3.0);
+  } else if (kind == 10 && k == 0) { // garden path
+    float d = featDist(ft, p, 1.0);
+    if (d > 2.0 * s) return outc;
+    a = smoothstep(lw, -lw, d + fr * 0.6);
+    col = featureColor(10, p, c * 3.0);
+  } else if (kind == 10) { // driveway: poured concrete in slabs, straight-edged
+    vec2 uv = segUV(ft, p);
+    float d = uv.x - ft.w * 0.5;
+    if (d > 2.0 * s) return outc;
+    a = smoothstep(lw, -lw, d + fr * 0.5);
+    col = mix(vec3(0.71, 0.69, 0.64), vec3(0.80, 0.78, 0.72), fbm(p / (s * 2.5)));
+    col *= 0.95 + 0.07 * vnoise(p / (s * 0.12));
+    float per = ft.w * 1.25;
+    float jt = abs(fract(uv.y / per) - 0.5) * per;
+    col *= 1.0 - 0.2 * smoothstep(lw * 1.2 + 0.04 * s, 0.0, jt);
+    col *= 1.0 - 0.10 * smoothstep(-0.5 * s, 0.0, d);
+    col *= 1.0 - 0.08 * smoothstep(0.7, 0.95, fbm(p / (s * 1.6) + 5.0)); // old stains
+  } else if (kind == 11) { // hedge: a clipped, raised bush; lit top, darker near face, cast shadow
+    float H = ft.w * 0.42;
+    float scal = (vnoise(p / (s * 0.5)) - 0.5) * s * 0.5 + (vnoise(p / (s * 0.18)) - 0.5) * s * 0.22;
+    float d = segUV(ft, p).x - ft.w * 0.5 + worldRag(p, s) * 0.3 + scal;
+    // shadow: thrown away from the sun, plus a short drop straight down the screen
+    float ds = min(featDist(ft, p + LIGHT * H * 1.6, 1.0), featDist(ft, p + vec2(0.0, -H * 0.9), 1.0)) + scal;
+    turfMul *= 1.0 - 0.42 * smoothstep(0.3 * s, -0.4 * s, ds);
+    turfMul *= 1.0 - 0.15 * smoothstep(0.6 * s, 0.0, d);
+    if (d > lw) return outc;
+    a = smoothstep(lw, -lw, d);
+    // the top: where the base footprint shifted up the screen by the height still covers p
+    vec2 uvT = segUV(ft, p + vec2(0.0, H));
+    float dT = uvT.x - ft.w * 0.5 + worldRag(p, s) * 0.3 + scal;
+    float top = smoothstep(0.12 * s, -0.12 * s, max(d, dT));
+    float dome = sqrt(clamp(1.0 - pow(uvT.x / (ft.w * 0.5), 2.0), 0.0, 1.0));
+    float b0 = vnoise(p / (s * 0.3));
+    vec2 bg = vec2(vnoise((p + vec2(0.07 * s, 0.0)) / (s * 0.3)), vnoise((p + vec2(0.0, 0.07 * s)) / (s * 0.3))) - b0;
+    float leafLit = dot(normalize(bg + 1e-5), LIGHT) * min(1.0, length(bg) * 12.0);
+    float clump = smoothstep(0.25, 0.7, b0);
+    float lit = 0.45 + 0.28 * dome + 0.25 * leafLit + 0.15 * clump;
+    vec3 topC = mix(vec3(0.12, 0.27, 0.10), vec3(0.50, 0.66, 0.24), clamp(lit, 0.0, 1.0));
+    float hf = clamp(dT / H, 0.0, 1.0);
+    vec3 faceC = mix(vec3(0.16, 0.30, 0.12), vec3(0.07, 0.17, 0.07), hf) * (0.85 + 0.3 * clump);
+    col = mix(faceC, topC, top);
+    col *= 0.8 + 0.2 * smoothstep(0.2, 0.5, vnoise(p / (s * 0.1)));
+  } else if (kind == 9) { // pond: shore, shallows, depth, bank shade
+    float d = featDist(ft, p, 1.0);
+    if (d > 2.0 * s) return outc;
+    a = smoothstep(lw, -lw, d + fr * 0.7);
+    turfMul *= 1.0 - 0.1 * smoothstep(0.8 * s, 0.0, d);
+    float wd = d + 0.4 * s;
+    col = mix(vec3(0.36, 0.30, 0.21), vec3(0.56, 0.49, 0.35), smoothstep(-0.4 * s, 0.0, d));
+    col *= 0.9 + 0.14 * smoothstep(0.6, 0.8, vnoise(p / (s * 0.14)));
+    float wm = smoothstep(lw, -lw, wd);
+    if (wm > 0.0) {
+      float depth = clamp(-wd / (min(ft.ab.x, ft.ab.y) * 0.6), 0.0, 1.0);
+      vec3 w = water(p, s, depth, vec2(1.0, 0.0), false);
+      float shadeD = featDist(ft, p + LIGHT * 1.2 * s, 1.0) + 0.4 * s;
+      w *= 1.0 - 0.22 * smoothstep(-0.6 * s, 0.2 * s, shadeD);
+      w = mix(w, vec3(0.80, 0.88, 0.82), smoothstep(0.1 * s, 0.0, abs(wd + 0.12 * s)) * 0.3);
+      col = mix(col, w, wm);
+    }
+  } else if (kind == 12) { // sand bunker (moon dust in Orbit)
+    float d = featDist(ft, p, 1.0);
+    if (d > 2.0 * s) return outc;
+    a = smoothstep(lw, -lw, d + fr * 0.6);
+    bool moon = k >= 5;
+    col = moon ? mix(vec3(0.58, 0.57, 0.63), vec3(0.70, 0.69, 0.75), fbm(p / (s * 3.0)))
+               : mix(vec3(0.81, 0.72, 0.53), vec3(0.89, 0.81, 0.63), fbm(p / (s * 3.0)));
+    col *= 0.96 + 0.06 * vnoise(p / (s * 0.12));
+    if (!moon) {
+      vec2 rd = vec2(cos(ft.rot), sin(ft.rot));
+      col *= 0.97 + 0.03 * sin(dot(p, rd) / (s * 0.18));
+    }
+    if (moon) {
+      // a dust-floored crater: the wall nearest the sun is in shadow, the far
+      // wall is lit, and a raised lip rings it (drawn over the moss outside).
+      float R = min(ft.ab.x, ft.ab.y);
+      vec2 n = normalize(p - ft.c + 1e-4);
+      float inner = clamp(-d / (0.35 * R), 0.0, 1.0);
+      float wall = 1.0 - inner;
+      col *= 1.0 - 0.38 * wall * smoothstep(-0.2, 0.9, dot(n, LIGHT));
+      col *= 1.0 + 0.22 * wall * smoothstep(-0.2, 0.9, -dot(n, LIGHT));
+      float lip = smoothstep(0.16 * R, 0.0, abs(d - 0.05 * R + fr * 0.3));
+      float lipA = lip * smoothstep(lw, -lw, d - 0.2 * R);
+      vec3 lipC = vec3(0.74, 0.73, 0.79) * (1.0 + 0.18 * dot(n, LIGHT));
+      col = mix(col, lipC, lipA * step(0.0, d));
+      a = max(a, lipA * 0.9);
+      turfMul *= 1.0 - 0.3 * smoothstep(0.3 * R, 0.0, d) * smoothstep(0.0, 0.8, -dot(n, LIGHT));
+    } else {
+      float dl = featDist(ft, p + LIGHT * 0.9 * s, 1.0);
+      col *= 1.0 - 0.24 * smoothstep(-0.4 * s, 0.3 * s, dl);
+    }
+  } else if (kind == 13) { // fence: posts and two rails, standing up off the ground
+    float h = 3.0 * sv;
+    float rt = 0.26 * sv;
+    float dsh = segUV(ft, p + LIGHT * 1.1 * sv).x - 0.3 * sv;
+    turfMul *= 1.0 - 0.3 * smoothstep(0.15 * sv, -0.15 * sv, dsh);
+    float r1 = segUV(ft, p + vec2(0.0, h * 0.38)).x - rt;
+    float r2 = segUV(ft, p + vec2(0.0, h * 0.8)).x - rt;
+    float P = 5.0 * sv;
+    vec2 t = normalize(ft.e1 - ft.c);
+    float L = length(ft.e1 - ft.c);
+    vec2 uvm = segUV(ft, p + vec2(0.0, h * 0.5));
+    float idx = clamp(floor(uvm.y / P + 0.5), 0.0, floor(L / P));
+    vec2 B = ft.c + t * idx * P;
+    vec2 pw = vec2(0.34 * sv, h * 0.5 + 0.1 * sv);
+    float dp = sdBox(p - (B - vec2(0.0, h * 0.5)), pw) - 0.06 * sv;
+    float dEnd = sdBox(p - (ft.e1 - vec2(0.0, h * 0.5)), pw) - 0.06 * sv;
+    dp = min(dp, dEnd);
+    // posts throw short shadows too
+    float dps = sdBox(p + LIGHT * 1.1 * sv - B, vec2(0.4 * sv)) ;
+    turfMul *= 1.0 - 0.25 * smoothstep(0.1 * sv, -0.1 * sv, dps);
+    float ar = smoothstep(lw, -lw, min(r1, r2));
+    float ap = smoothstep(lw, -lw, dp);
+    a = max(ar, ap);
+    if (a <= 0.0) return outc;
+    float grain = vnoise(vec2(dot(p, t) / (s * 2.4), dot(p, vec2(-t.y, t.x)) / (s * 0.12)));
+    vec3 rail = mix(vec3(0.50, 0.36, 0.23), vec3(0.66, 0.51, 0.34), grain);
+    float rr = min(r1, r2);
+    rail *= mix(1.15, 0.78, smoothstep(-rt, 0.0, rr)); // rounded rail: lit middle, dark edges
+    rail = mix(vec3(0.25, 0.17, 0.10), rail, smoothstep(0.0, -max(lw, 0.06 * sv), rr));
+    vec3 post = mix(vec3(0.42, 0.30, 0.19), vec3(0.55, 0.40, 0.26), grain);
+    float topY = (p.y - (B.y - h)) / (0.5 * sv);
+    post = mix(post * 1.35, post, smoothstep(0.6, 1.0, topY)); // sunlit cap
+    post = mix(vec3(0.22, 0.15, 0.09), post, smoothstep(0.0, -max(lw, 0.06 * sv), dp));
+    col = mix(rail, post, ap);
+  } else if (kind == 15) { // mesa: flat top, banded cliff on the near side, long shadow
+    float H = 2.6 * sv;
+    float d0 = featDist(ft, p, 1.0);
+    float ds = featDist(ft, p + LIGHT * 2.6 * sv, 1.0);
+    turfMul *= 1.0 - 0.42 * smoothstep(0.6 * sv, -0.6 * sv, ds);
+    turfMul *= 1.0 - 0.18 * smoothstep(0.8 * sv, 0.0, d0);
+    if (d0 > lw) return outc;
+    a = smoothstep(lw, -lw, d0);
+    float dT = featDist(ft, p + vec2(0.0, H), 1.0);
+    float n = fbm(p / (s * 2.2));
+    if (max(d0, dT) < 0.0) {
+      col = mix(vec3(0.66, 0.40, 0.27), vec3(0.78, 0.53, 0.36), n);
+      col *= 1.0 + 0.12 * smoothstep(-0.5 * sv, 0.0, max(d0, dT));
+      float shrub = smoothstep(0.74, 0.8, vnoise(p / (s * 0.35)));
+      col = mix(col, vec3(0.36, 0.40, 0.22), shrub * 0.8);
+    } else {
+      float hf = clamp(dT / H, 0.0, 1.0);
+      float band = sin(hf * 19.0 + n * 5.0) * 0.5 + 0.5;
+      col = mix(vec3(0.48, 0.25, 0.17), vec3(0.64, 0.37, 0.24), band);
+      col *= mix(1.0, 0.7, hf);
+      col *= 0.9 + 0.12 * vnoise(vec2(p.x / (s * 0.35), hf * 2.0));
+    }
+  } else {
+    return outc;
+  }
+  // painter's order: the cell's feature sits over a river bank
+  vec3 rgb = mix(outc.rgb, col, a);
+  return vec4(rgb, max(outc.a, a));
+}
+
+// Orbit: craters pressed into the moss, two sizes. A bowl's wall on the sunny
+// side is in shadow and the far wall catches the light; the rim is a raised
+// lip. Multiplies the turf, so stripes run straight through them.
+float craterMul(vec2 p, float s) {
+  float m = 1.0;
+  for (int Lr = 0; Lr < 2; Lr++) {
+    float cs = s * (Lr == 0 ? 16.0 : 60.0);
+    ivec2 ci = ivec2(floor(p / cs));
     for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
       ivec2 cc = ci + ivec2(i, j);
-      vec2 o = vec2(cc) + 0.2 + 0.6 * h2(cc, 5u);
-      float d = length(q - o);
-      if (d < best) { second = best; best = d; } else if (d < second) second = d;
+      if (mu3(cc.x, cc.y, 900 + Lr) > (Lr == 0 ? 0.5 : 0.45)) continue;
+      vec2 o = (vec2(cc) + 0.25 + 0.5 * vec2(mu3(cc.x, cc.y, 910 + Lr), mu3(cc.x, cc.y, 920 + Lr))) * cs;
+      float R = cs * (0.1 + 0.13 * mu3(cc.x, cc.y, 930 + Lr));
+      vec2 q = p - o;
+      float d = length(q) / R;
+      if (d > 1.4) continue;
+      vec2 dir = q / max(length(q), 1e-4);
+      float side = dot(dir, LIGHT);
+      float bowl = smoothstep(1.0, 0.88, d);
+      float wall = smoothstep(0.2, 1.0, d);
+      m *= 1.0 - bowl * (0.07 + 0.34 * wall * max(side, 0.0) - 0.12 * wall * max(-side, 0.0));
+      float rim = smoothstep(0.86, 1.02, d) * smoothstep(1.4, 1.02, d);
+      m *= 1.0 + rim * (0.18 * side + 0.04);
     }
-    float edge = smoothstep(0.02, 0.12, second - best);
-    vec3 gravel = mix(vec3(0.66, 0.60, 0.50), vec3(0.74, 0.68, 0.57), vnoise(p / (cell * 0.35)));
-    vec3 stone = mix(vec3(0.80, 0.75, 0.64), vec3(0.88, 0.84, 0.74), n);
-    return mix(gravel, stone, edge);
   }
-  if (c == 11) { // hedge: clumped leaves
-    vec2 q = p / (cell * 1.4);
-    float a = fbm(q * 0.9);
-    float b = vnoise(q * 3.1);
-    vec3 col = mix(vec3(0.08, 0.22, 0.10), vec3(0.20, 0.40, 0.17), smoothstep(0.3, 0.8, a));
-    return mix(col, vec3(0.33, 0.52, 0.22), smoothstep(0.62, 0.9, b) * 0.6);
+  return m;
+}
+
+// Wildflowers standing in long meadow grass: one small bloom in some blade-
+// scale cells, camera-relative like the blades so hashes stay exact far out.
+vec4 flowerLayer(vec2 pr, float cs, float dens) {
+  vec2 qc = uCam / cs;
+  vec2 qi = floor(qc);
+  vec2 q = (qc - qi) + pr / cs;
+  ivec2 c0 = ivec2(floor(q));
+  ivec2 cb = ivec2(qi);
+  vec4 o = vec4(0.0);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    ivec2 cl = c0 + ivec2(i, j);
+    ivec2 cg = cl + cb;
+    vec2 r = h2(cg, 301u);
+    if (r.x > dens) continue;
+    vec2 ce = vec2(cl) + 0.2 + 0.6 * h2(cg, 302u);
+    float rad = 0.17 + 0.1 * r.y;
+    vec2 fd = (q - ce) / rad;
+    float d = length(fd);
+    if (d > 1.4) continue;
+    float pick = h2(cg, 303u).x;
+    vec3 pet = pick < 0.3 ? vec3(0.95, 0.93, 0.86) : pick < 0.55 ? vec3(0.97, 0.83, 0.36) : pick < 0.72 ? vec3(0.70, 0.60, 0.86) : pick < 0.88 ? vec3(0.92, 0.52, 0.62) : vec3(0.90, 0.42, 0.30);
+    float th = atan(fd.y, fd.x) + 6.2832 * h2(cg, 304u).y;
+    float edge = 0.68 + 0.32 * pow(abs(cos(2.5 * th)), 0.5);
+    float sh = smoothstep(1.1, 0.6, length(fd + vec2(0.25, -0.3)));
+    o.rgb = mix(o.rgb, vec3(0.0), sh * 0.25 * (1.0 - o.a));
+    o.a = max(o.a, sh * 0.25);
+    float a = smoothstep(edge + 0.12, edge - 0.08, d);
+    vec3 pc = pet * (0.9 + 0.15 * dot(normalize(fd + 1e-4), LIGHT) * d);
+    pc = mix(pc, vec3(0.93, 0.72, 0.25), smoothstep(0.32, 0.22, d));
+    o.rgb = mix(o.rgb, pc, a);
+    o.a = max(o.a, a);
   }
-  if (c == 12) { // sand
-    return mix(vec3(0.80, 0.71, 0.52), vec3(0.88, 0.80, 0.62), n) * (0.96 + 0.06 * vnoise(p / (cell * 0.3)));
-  }
-  if (c == 13) { // fence: weathered wood
-    float grain = vnoise(p * vec2(0.4, 6.0) / cell);
-    return mix(vec3(0.42, 0.29, 0.19), vec3(0.58, 0.43, 0.29), grain);
-  }
-  // mesa: banded red rock
-  float band = sin((p.x * 0.3 + p.y) / (cell * 2.0) + n * 4.0) * 0.5 + 0.5;
-  return mix(vec3(0.56, 0.32, 0.22), vec3(0.72, 0.47, 0.32), band);
+  return o;
 }
 
 float sdRoundRect(vec2 p, vec2 he, float r) {
@@ -511,8 +784,10 @@ void main() {
   cutC *= mix(vec3(1.0, 1.0, 0.9), vec3(1.035, 1.0, 0.8), g.tone);
   vec3 baseC = mix(tallC, cutC, m);
 
-  float featA = 0.0;
-  if (g.feat > 0.01) featA = smoothstep(0.42, 0.58, g.feat + (vnoise(p / (c * 3.0)) - 0.5) * 0.4);
+  int ring = ringOf(p);
+  float turfMul;
+  vec4 feat = featureLayer(p, ring, lw, c, turfMul);
+  float featA = feat.a;
 
   // Blades: tall grass leans up and to the right; mown grass lies short and
   // flat along the mow direction, so its stripe keeps the texture.
@@ -542,10 +817,15 @@ void main() {
     float ta = tuftLayer(pr, normalize(vec2(0.18, -1.0)), c * 2.3, c * 4.5, wid * 1.15, 101u, sd, nrm, bounded);
     turf = mix(turf, tallC * vec3(0.78, 0.80, 0.70), ta * 0.6 * (1.0 - 2.0 * m));
   }
+  if (g.wf > 0.05 && m < 0.3 && g.grow > 0.9 && featA < 0.5) {
+    vec4 fl = flowerLayer(pr, c * 4.0, 0.42 * g.wf * (1.0 - m / 0.3));
+    turf = mix(turf, fl.rgb, fl.a);
+  }
+  if (ring == 5) turf *= craterMul(p, 32.0);
+  turf *= turfMul;
   ba *= 1.0 - featA;
 
-  vec3 ground = turf;
-  if (featA > 0.0) ground = mix(turf, featureColor(g.fcls, p, c * 3.0), featA);
+  vec3 ground = mix(turf, feat.rgb, featA);
 
   // The turf body stops a little inside the outline; blades and fur feather it.
   float sdg = sd + c * 0.3 + (vnoise(p / (c * 0.9)) - 0.5) * c * 0.4;
@@ -610,6 +890,26 @@ void main() {
     float a = col.a + sh * (1.0 - col.a);
     vec3 rgb = (col.rgb * col.a + shc * sh * (1.0 - col.a)) / max(a, 1e-4);
     col = vec4(rgb, a);
+  }
+  // Orbit: the field curves away into a small planet. The far edge of the
+  // view bends down into a horizon with a thin lilac atmosphere and space
+  // beyond it, and the ground darkens toward the limb.
+  if (uOrbit > 0.0 && !bounded) {
+    vec2 nn = sc / (0.5 * uRes);
+    float hy = -1.0 + uOrbit * (0.06 + 0.3 * nn.x * nn.x);
+    float above = hy - nn.y;
+    col.rgb *= 1.0 - 0.28 * uOrbit * pow(abs(nn.x), 3.0);
+    col.rgb = mix(col.rgb, vec3(0.62, 0.60, 0.80), smoothstep(0.22, 0.0, -above) * 0.45 * uOrbit);
+    if (above > 0.0) {
+      vec3 sky = mix(vec3(0.16, 0.15, 0.32), vec3(0.05, 0.05, 0.13), smoothstep(0.0, 0.25, above));
+      float star = step(0.9965, h01(uvec2(ivec2(frag / 3.0) + ivec2(1 << 20)))) * smoothstep(0.02, 0.1, above);
+      sky += star * 0.7;
+      float px = 2.0 / uRes.y;
+      float a = smoothstep(0.0, px * 1.5, above);
+      col.rgb = mix(col.rgb, sky, a);
+      col.rgb = mix(col.rgb, vec3(0.78, 0.76, 0.95), smoothstep(px * 6.0, 0.0, above) * a * 0.6);
+      col.a = 1.0;
+    }
   }
   outColor = vec4(col.rgb * col.a, col.a);
 }

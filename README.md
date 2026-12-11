@@ -160,6 +160,10 @@ The PRD says every number is a starting value. These are the ones changed or add
 | Flower-bed cost per mode (`T.BED_COST`) | 10% | Classic 10%, Zen 0, Stripes 0 | Zen is the calm default, so a bed shouldn't punish anyone there; Stripes' lawn has no beds. One table, so Brandon can change it in one place. |
 | Speed | "bigger is slower" | 1.75 body lengths/s at mass 20, × (mass/20)^-0.12, +12% after each evolution | Bigger mowers move fewer body lengths per second but more ground, which keeps the camera feeling steady. |
 | Turn rate | "wider turns as tiers grow" | 5.2 rad/s at Tier 1 to 1.1 at Tier 20; Zero-turn 8.5 | Inertia time constant from 0.09 s to 0.32 s. |
+| Outer-ring feature scale (`FEATURE_SCALE`) | (not given) | feature cells and line widths × 1, 1, 1.5, 2, 3, 4 by ring | The camera widens faster than tiles grow (a Frontier mower sees about 700 ring tiles across, a Neighborhood one about 100), so without this a mesa was a speck to the mowers that live there. |
+| Obstacle radius by ring | (not given) | Rock 1.1 / 1.4 tiles, hay bale 2.2, boulder 2.0 / 2.2 | Sized so each reads at the zoom of the tiers suited to its ring. |
+| Hedge and driveway width | (not given) | 2.2 and 4 tiles | Wide enough to read as a bush and a driveway with light and shadow. |
+| Rivers (`RIVER`) | "rivers" | Frontier only; one long meander per 190 tiles, 8 tiles wide, with dry fords on about a quarter of their length | Endless rivers would wall off north–south travel; the fords keep every part of the ring reachable. Tested in `test/world.test.ts`. |
 | Stripe bonus build | "a long straight line" | 10 body lengths to reach the cap; a turn beyond 40° resets | Long enough to feel earned, short enough to reach on a small lawn. |
 
 ## Measurements (Phase 1)

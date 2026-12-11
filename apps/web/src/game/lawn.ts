@@ -24,6 +24,8 @@ export interface LawnView {
   page: [number, number, number];
   /** Multiplies regrow times in the shader only; the start-screen demo keeps its stripes longer. */
   regrow?: number;
+  /** 0..1: how far the camera is into Orbit, where the ground curves into a planet. */
+  orbit?: number;
 }
 
 export function webgl2Available() {
@@ -97,7 +99,7 @@ export class Lawn {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["uState", "uRes", "uCam", "uWpp", "uTexel", "uNowQ", "uTime", "uWind", "uBladePx", "uViewW", "uBounds", "uDark", "uPage", "uRegrow", "uTiltC", "uTiltB", "uLine"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["uState", "uRes", "uCam", "uWpp", "uTexel", "uNowQ", "uTime", "uWind", "uBladePx", "uViewW", "uBounds", "uDark", "uPage", "uRegrow", "uTiltC", "uTiltB", "uLine", "uSeed", "uOrbit"]) this.u[n] = gl.getUniformLocation(p, n);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -324,6 +326,8 @@ export class Lawn {
     gl.uniform1f(u.uTiltC, TILT.c);
     gl.uniform1f(u.uTiltB, (TILT.k * TILT.c) / (bh / 2));
     gl.uniform3f(u.uPage, v.page[0], v.page[1], v.page[2]);
+    gl.uniform1ui(u.uSeed, this.seed >>> 0);
+    gl.uniform1f(u.uOrbit, v.orbit ?? 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

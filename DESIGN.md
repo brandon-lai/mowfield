@@ -164,6 +164,16 @@ One full-screen WebGL2 fragment shader over a toroidal tile-state texture (`apps
 - **the camera is tilted** (pitch 0.55 rad, keystone 0.09; `packages/sim/src/view.ts`): the shader un-projects each pixel to the ground, sprites are drawn to a texture and warped by the same projection, and labels stay upright;
 - **cut edges follow the mower's path, not the tile grid.** A Tier 1 deck is one tile wide, so a threshold over the tile grid can only draw a diagonal as beads. Each cut tile also records the stroke that cut it (its heading and its offset from the stroke's line, 2 bytes, client side only), and the shader draws the union of those capsules over a 3×3 tile neighbourhood, newest on top. The server's 3-byte tiles are unchanged; a chunk that arrives already mown falls back to the smooth tile blend;
 - **flower beds are painted clumps**: per clump a mound of overlapping leaves (one ellipse per small cell pointing outward, lit from the top right, with a midrib and a darker rim), then three to five five-petal flowers of one kind and varied size, each with a soft shadow, on mulch. Clumps are sized in the ring's tiles, so a bed keeps its look as the camera zooms out.
+- **every other world feature is drawn from its true shape**, not from the tile classes. `apps/web/src/game/world-glsl.ts` is an exact GLSL port of the sim's feature placement (the same integer hash, value noise, ring test and feature cells, with the tables written in from the sim at build time), so the shader knows each hedge's spine, each pond's ellipse and each mesa's outline per pixel and can light it. The tile-class texture smeared these into blobs once the camera was far out. Light comes from the top right; a raised thing of height h is visible at p when its base is at p + (0, h), the same oblique cue the camera uses:
+  - **hedges** (2.2 tiles wide) are a clipped bush: a leaf-clump top lit as a dome, a darker near face, and a shadow thrown down-left;
+  - **driveways** are poured concrete in slabs with joints and stains, straight-edged;
+  - **ponds** have a sandy shore, wet mud, water that darkens with depth, the bank's shadow on the sunny side, a bright edge line and slow drifting reflections;
+  - **wildflowers** in Estate grass are camera-relative scattered blooms that only show on tall grass, so mowing clears them;
+  - **fences** are two round rails and square posts with sunlit caps, standing up off the ground, with shadows;
+  - **hay bales** (a sprite) are domed straw with the rolled spiral and a soft shadow;
+  - **rivers** in the Frontier are long east–west meanders (one every 190 tiles) with a pebble bank, mud, flowing streaks and shading; they dry up at fords so you can always cross north–south;
+  - **mesas** have a flat shrubby top, a banded cliff on the near side and a long shadow;
+  - **Orbit** has moon-dust craters (a lit far wall, a shadowed near wall and a raised lip) and small decorative craters pressed into the moss; as the camera reaches deep into Orbit, the far edge of the view bends into a horizon with a thin atmosphere and stars, so the field reads as a small planet. The horizon is screen-space only; it never hides a mower.
 
 No code was taken from anywhere; the methods are listed in CREDITS.md.
 

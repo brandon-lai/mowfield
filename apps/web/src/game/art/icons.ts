@@ -72,6 +72,12 @@ export function renderObstacle(kind: ObstacleKind, px: number, seed = 1): HTMLCa
     }
     case ObstacleKind.Rock:
     case ObstacleKind.Boulder: {
+      c.save();
+      c.filter = `blur(${0.08 * s}px)`;
+      blob(c, -0.2, 0.24, 0.92, 9, 0.12, seed);
+      c.fillStyle = "rgba(30,28,20,0.3)";
+      c.fill();
+      c.restore();
       blob(c, 0, 0, 0.92, 9, 0.12, seed);
       ink(c, kind === ObstacleKind.Rock ? "#a59f92" : "#8f877a", lw);
       blob(c, -0.18, -0.2, 0.45, 7, 0.15, seed + 2);
@@ -86,16 +92,45 @@ export function renderObstacle(kind: ObstacleKind, px: number, seed = 1): HTMLCa
       break;
     }
     case ObstacleKind.HayBale: {
+      // A round bale standing on end: soft shadow thrown down-left, a domed
+      // straw face lit from the top right, and the rolled spiral.
+      c.save();
+      c.filter = `blur(${0.08 * s}px)`;
       c.beginPath();
-      c.arc(0, 0, 0.95, 0, Math.PI * 2);
-      ink(c, "#d9b45a", lw);
-      c.strokeStyle = "#b48c3a";
-      c.lineWidth = lw * 0.9;
-      for (let r = 0.25; r < 0.9; r += 0.2) {
-        c.beginPath();
-        c.arc(0, 0, r, 0.3, Math.PI * 2 - 0.3);
-        c.stroke();
+      c.ellipse(-0.22, 0.26, 0.98, 0.9, 0, 0, Math.PI * 2);
+      c.fillStyle = "rgba(40,34,18,0.35)";
+      c.fill();
+      c.restore();
+      const g = c.createRadialGradient(0.3, -0.35, 0.1, 0, 0, 0.98);
+      g.addColorStop(0, "#f0d58a");
+      g.addColorStop(0.6, "#d8b25a");
+      g.addColorStop(1, "#a9823a");
+      c.beginPath();
+      c.arc(0, 0, 0.92, 0, Math.PI * 2);
+      c.fillStyle = g;
+      c.fill();
+      c.strokeStyle = "#5a4320";
+      c.lineWidth = lw;
+      c.stroke();
+      c.strokeStyle = "rgba(120,86,30,0.85)";
+      c.lineWidth = lw * 0.8;
+      c.lineCap = "round";
+      c.beginPath();
+      const turns = 3.2;
+      for (let i = 0; i <= 160; i++) {
+        const t = i / 160;
+        const a = t * turns * Math.PI * 2 + seed;
+        const r = 0.08 + t * 0.74;
+        const x = Math.cos(a) * r, y = Math.sin(a) * r;
+        if (i === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
       }
+      c.stroke();
+      c.beginPath();
+      c.arc(0, 0, 0.8, -2.2, -0.6);
+      c.strokeStyle = "rgba(255,240,190,0.55)";
+      c.lineWidth = lw * 1.2;
+      c.stroke();
       break;
     }
   }

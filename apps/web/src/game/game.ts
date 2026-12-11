@@ -19,6 +19,7 @@ import {
   TILT_ZOOM,
   type Mode,
   type MowerSample,
+  RING_RADII,
 } from "@mowfield/sim";
 import { Actors } from "./actors";
 import { sound } from "./audio";
@@ -445,6 +446,7 @@ export class Game {
       bounds: this.mirror.bounds,
       page: this.prefs.page,
       regrow: this.phase === "start" ? 6 : 1,
+      orbit: this.mirror.bounds ? 0 : Math.min(1, Math.max(0, (Math.hypot(cam.cx, cam.cy) - RING_RADII[5]) / 2500)),
     });
     this.actors.frame({ mirror: this.mirror, t: this.mirror.renderTime(0.1), me, cam, time, dt, reduced: this.prefs.reduced, dark: this.prefs.dark, showNames: this.phase === "play", broken: this.broken });
 

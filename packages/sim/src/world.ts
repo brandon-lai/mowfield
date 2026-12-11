@@ -70,15 +70,57 @@ export enum ObstacleKind {
 // [kind, probability per feature cell] / lines: [kind, p, width in tiles] / points: [kind, mean count, radius in tiles]
 export const RING_LOOK: RingLook[] = [
   { grasses: [Grass.Lawn, Grass.Clover, 0.6], blobs: [[Feature.FlowerBed, 0.32]], lines: [[Feature.Path, 0.08, 2.4]], points: [[ObstacleKind.Sprinkler, 0.9, 0.32], [ObstacleKind.Gnome, 0.35, 0.42]] },
-  { grasses: [Grass.Lawn, Grass.Tall, 0.52], blobs: [[Feature.FlowerBed, 0.1]], lines: [[Feature.Hedge, 0.28, 1.6], [Feature.Path, 0.2, 3.2]], points: [[ObstacleKind.Rock, 0.9, 0.7]] },
-  { grasses: [Grass.Tall, Grass.Wildflowers, 0.56], blobs: [[Feature.Sand, 0.24], [Feature.Pond, 0.22]], lines: [], points: [[ObstacleKind.Rock, 0.55, 0.8]] },
-  { grasses: [Grass.Wildflowers, Grass.Wheat, 0.42], blobs: [], lines: [[Feature.Fence, 0.35, 0.7]], points: [[ObstacleKind.HayBale, 1.1, 0.9]] },
-  { grasses: [Grass.Wheat, Grass.Giant, 0.36], blobs: [[Feature.Mesa, 0.26]], lines: [[Feature.River, 0.22, 4]], points: [[ObstacleKind.Boulder, 0.6, 1.0]] },
-  { grasses: [Grass.Giant, Grass.MoonMoss, 0.3], blobs: [[Feature.Sand, 0.34]], lines: [], points: [[ObstacleKind.Boulder, 0.4, 1.1]] },
+  { grasses: [Grass.Lawn, Grass.Tall, 0.52], blobs: [[Feature.FlowerBed, 0.1]], lines: [[Feature.Hedge, 0.28, 2.2], [Feature.Path, 0.2, 4]], points: [[ObstacleKind.Rock, 0.9, 1.1]] },
+  { grasses: [Grass.Tall, Grass.Wildflowers, 0.56], blobs: [[Feature.Sand, 0.24], [Feature.Pond, 0.22]], lines: [], points: [[ObstacleKind.Rock, 0.55, 1.4]] },
+  { grasses: [Grass.Wildflowers, Grass.Wheat, 0.42], blobs: [], lines: [[Feature.Fence, 0.35, 1.2]], points: [[ObstacleKind.HayBale, 1.1, 2.2]] },
+  { grasses: [Grass.Wheat, Grass.Giant, 0.36], blobs: [[Feature.Mesa, 0.26]], lines: [], points: [[ObstacleKind.Boulder, 0.6, 2.0]] },
+  { grasses: [Grass.Giant, Grass.MoonMoss, 0.3], blobs: [[Feature.Sand, 0.34]], lines: [], points: [[ObstacleKind.Boulder, 0.4, 2.2]] },
 ];
 
-/** Feature cells are 40 tiles of the ring they sit in. */
+/**
+ * Frontier rivers are not per-cell features: one long river runs along each
+ * band of a slowly warped coordinate, so rivers wind across the whole ring
+ * instead of stopping at a cell edge. Every value is in Frontier tiles. Fords
+ * (dry gaps) let land mowers cross; the renderer ports this function exactly.
+ */
+export const RIVER = { ring: 4, spacing: 190, width: 8, amp: 40, wave: 62, ford: 0.24 } as const;
+
+function sstep(a: number, b: number, x: number) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+function riverV(seed: number, X: number, Y: number) {
+  return Y + RIVER.amp * (2 * fbm(seed + 501, X / RIVER.wave, Y / (RIVER.wave * 1.6), 2) - 1);
+}
+
+/** Signed distance (world units, < 0 in the water) to the Frontier river nearest (x, y). */
+export function riverDist(seed: number, x: number, y: number): number {
+  const s = 1 << RIVER.ring;
+  const X = x / s;
+  const Y = y / s;
+  const v = riverV(seed, X, Y);
+  const gx = riverV(seed, X + 1, Y) - v;
+  const gy = riverV(seed, X, Y + 1) - v;
+  const S = RIVER.spacing;
+  const band = Math.floor(v / S);
+  const d = Math.abs(v - band * S - S / 2) / Math.max(0.2, Math.hypot(gx, gy));
+  const ford = vnoise(seed + 505, X / (RIVER.wave * 1.3), band * 5.3);
+  const hw = (RIVER.width / 2) * sstep(RIVER.ford, RIVER.ford + 0.1, ford);
+  const rag = (vnoise(seed + 77, x / (1.7 * s), y / (1.7 * s)) - 0.5) * 0.9 * s + (vnoise(seed + 78, x / (6 * s), y / (6 * s)) - 0.5) * 2.2 * s;
+  return (d - hw) * s + rag * 0.35;
+}
+
+/** Feature cells are 40 tiles of the ring they sit in, times the ring's feature scale. */
 export const FEATURE_CELL = 40;
+/**
+ * The camera widens faster than tiles grow (a Frontier mower sees ~700 ring
+ * tiles across, a Neighborhood one ~100), so outer rings' features and line
+ * widths are drawn larger in tiles, or a mesa would be a speck at the tiers
+ * that live there.
+ */
+export const FEATURE_SCALE = [1, 1, 1.5, 2, 3, 4] as const;
+export const featureCellSize = (k: number) => FEATURE_CELL * (1 << k) * FEATURE_SCALE[k];
 export const SPAWN_CLEAR = 36;
 
 /**
@@ -92,7 +134,8 @@ export const isPlain = (seed: number) => (seed & PLAIN_SEED) !== 0;
 export function featureCell(seed: number, k: number, cx: number, cy: number): FeatureShape | null {
   if (isPlain(seed)) return null;
   const s = 1 << k;
-  const F = FEATURE_CELL * s;
+  const fs = FEATURE_SCALE[k];
+  const F = featureCellSize(k);
   const ox = cx * F;
   const oy = cy * F;
   const look = RING_LOOK[k];
@@ -102,9 +145,13 @@ export function featureCell(seed: number, k: number, cx: number, cy: number): Fe
   const centreX = ox + F * (0.3 + 0.4 * u01(hash3(seed, cx, cy, k * 7 + 3)));
   const centreY = oy + F * (0.3 + 0.4 * u01(hash3(seed, cx, cy, k * 7 + 4)));
   if (Math.hypot(centreX, centreY) < SPAWN_CLEAR + F * 0.5) return null;
+  // Room to the nearest cell edge: a feature is only ever tested in its own
+  // cell, so it is kept inside it (with room for its ragged edge and the
+  // renderer's shadow) rather than cut off square at the border.
+  const room = Math.min(centreX - ox, ox + F - centreX, centreY - oy, oy + F - centreY);
   for (const [kind, p] of look.blobs) {
     if (r < p) {
-      const a = F * (0.12 + 0.14 * pick);
+      const a = Math.min(F * (0.12 + 0.14 * pick), room - 3 * s);
       const b = a * (0.55 + 0.45 * u01(hash3(seed, cx, cy, k * 7 + 5)));
       return { kind, blob: true, cx: centreX, cy: centreY, a, b, rot: u01(hash3(seed, cx, cy, k * 7 + 6)) * Math.PI, x1: 0, y1: 0, w: 0 };
     }
@@ -113,10 +160,13 @@ export function featureCell(seed: number, k: number, cx: number, cy: number): Fe
   for (const [kind, p, wt] of look.lines) {
     if (r < p) {
       const ang = pick * Math.PI;
-      const half = F * (0.32 + 0.12 * u01(hash3(seed, cx, cy, k * 7 + 5)));
+      const fit = room - (wt * fs + 2.5) * s;
+      const ca = Math.abs(Math.cos(ang));
+      const sa = Math.abs(Math.sin(ang));
+      const half = Math.min(F * (0.32 + 0.12 * u01(hash3(seed, cx, cy, k * 7 + 5))), fit / Math.max(ca, sa));
       const dx = Math.cos(ang) * half;
       const dy = Math.sin(ang) * half;
-      return { kind, blob: false, cx: centreX - dx, cy: centreY - dy, a: 0, b: 0, rot: ang, x1: centreX + dx, y1: centreY + dy, w: wt * s };
+      return { kind, blob: false, cx: centreX - dx, cy: centreY - dy, a: 0, b: 0, rot: ang, x1: centreX + dx, y1: centreY + dy, w: wt * fs * s };
     }
     r -= p;
   }
@@ -150,11 +200,12 @@ export function featureDist(seed: number, f: FeatureShape, x: number, y: number,
 export function classAtPoint(seed: number, k: number, x: number, y: number): number {
   if (isPlain(seed)) return Grass.Lawn;
   const s = 1 << k;
-  const F = FEATURE_CELL * s;
+  const F = featureCellSize(k);
   const fcx = Math.floor(x / F);
   const fcy = Math.floor(y / F);
   const f = featureCell(seed, k, fcx, fcy);
   if (f && featureDist(seed, f, x, y, s) < 0) return f.kind;
+  if (k === RIVER.ring && riverDist(seed, x, y) < 0) return Feature.River;
   const [a, b, th] = RING_LOOK[k].grasses;
   const n = fbm(seed + 31 * k + 5, x / (14 * s), y / (14 * s), 3);
   return n > th ? b : a;
@@ -188,11 +239,11 @@ export interface Obstacle {
 export function cellObstacles(seed: number, k: number, cx: number, cy: number, out: Obstacle[]) {
   if (isPlain(seed)) return out;
   const s = 1 << k;
-  const F = FEATURE_CELL * s;
+  const F = featureCellSize(k);
   const look = RING_LOOK[k];
   let idx = 0;
   for (const [kind, mean, rt] of look.points) {
-    const n = Math.floor(mean * 2 * u01(hash3(seed, cx, cy, 100 + k * 13 + kind)) + 0.35);
+    const n = Math.floor(mean * FEATURE_SCALE[k] * 2 * u01(hash3(seed, cx, cy, 100 + k * 13 + kind)) + 0.35);
     for (let i = 0; i < n; i++, idx++) {
       const hx = u01(hash3(seed, cx * 8 + i, cy, 200 + kind + k * 17));
       const hy = u01(hash3(seed, cx, cy * 8 + i, 300 + kind + k * 17));
@@ -212,7 +263,7 @@ export function obstaclesInBox(seed: number, x0: number, y0: number, x1: number,
   const kHi = Math.max(ringAt(x0, y0), ringAt(x1, y1), ringAt(x0, y1), ringAt(x1, y0), ringAt((x0 + x1) / 2, (y0 + y1) / 2));
   for (let k = kLo; k <= kHi; k++) {
     if ((1 << k) * 1.2 < minR) continue;
-    const F = FEATURE_CELL << k;
+    const F = featureCellSize(k);
     const cx0 = Math.floor(x0 / F);
     const cx1 = Math.floor(x1 / F);
     const cy0 = Math.floor(y0 / F);
@@ -225,7 +276,7 @@ export function obstaclesInBox(seed: number, x0: number, y0: number, x1: number,
 
 export function featuresInBox(seed: number, x0: number, y0: number, x1: number, y1: number, out: { f: FeatureShape; k: number }[] = []) {
   for (let k = 0; k < RING_COUNT; k++) {
-    const F = FEATURE_CELL << k;
+    const F = featureCellSize(k);
     const cx0 = Math.floor(x0 / F);
     const cx1 = Math.floor(x1 / F);
     const cy0 = Math.floor(y0 / F);
