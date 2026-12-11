@@ -5,6 +5,7 @@ import { T } from "../src/tuning";
 import { cleanName, NAME_MAX } from "../src/names";
 import { viewWidth, bodyWidth } from "../src/field";
 import { TIERS, ERAS } from "../src/tables";
+import { footprint, project, unproject, TILT_ZOOM, VIEW_KEYSTONE, TILT } from "../src/view";
 import { SEED } from "./helpers";
 
 function host(mode: "classic" | "zen" | "stripes" = "classic") {
@@ -129,6 +130,28 @@ describe("server host", () => {
     for (const m of snap.mowers) expect(Math.abs(m.x - me.x)).toBeLessThan(vw * 0.8 + 5);
   });
 
+  it("the tilted camera: round-trips, keeps lines straight, and the far edge sees more ground", () => {
+    const cam = { cx: 120, cy: -40, wpp: 0.07, width: 1440, height: 900 };
+    for (const [x, y] of [[0, 0], [700, 10], [1440, 900], [300, 640]]) {
+      const [wx, wy] = unproject(cam, x, y);
+      const [sx, sy] = project(cam, wx, wy);
+      expect(Math.hypot(sx - x, sy - y)).toBeLessThan(1e-6);
+    }
+    // A straight ground line projects to a straight screen line.
+    const pts = [0, 0.3, 0.7, 1].map((t) => project(cam, 100 + 40 * t, -60 + 25 * t));
+    const [a, , , d] = pts;
+    for (const p of pts) expect(Math.abs((d[0] - a[0]) * (p[1] - a[1]) - (d[1] - a[1]) * (p[0] - a[0]))).toBeLessThan(1e-6);
+    // Top edge sees 1/(1-K) of the centre width, bottom 1/(1+K); depth is foreshortened by cos(pitch).
+    const w = (sy: number) => unproject(cam, 1440, sy)[0] - unproject(cam, 0, sy)[0];
+    expect(w(0) / (1440 * cam.wpp)).toBeCloseTo(1 / (1 - VIEW_KEYSTONE), 6);
+    expect(w(900) / (1440 * cam.wpp)).toBeCloseTo(1 / (1 + VIEW_KEYSTONE), 6);
+    expect((unproject(cam, 720, 451)[1] - unproject(cam, 720, 449)[1]) / (2 * cam.wpp)).toBeCloseTo(1 / TILT.c, 3);
+    const fp = footprint(720, 450);
+    expect(unproject(cam, 0, 0)[1]).toBeCloseTo(cam.cy - fp.up * cam.wpp, 6);
+    expect(unproject(cam, 0, 900)[1]).toBeCloseTo(cam.cy + fp.down * cam.wpp, 6);
+    expect(TILT_ZOOM).toBeLessThan(1);
+  });
+
   it("never more than ~40,000 tiles on screen, even at Orbit", () => {
     for (const d of TIERS) {
       const lo = d.tier === 1 ? T.START_MASS : d.unlock;
@@ -136,7 +159,10 @@ describe("server host", () => {
       for (const mass of [lo, (lo + hi) / 2, hi * 0.999]) {
         const vw = viewWidth(mass, d.tier);
         const s = 2 ** d.era; // tiles of the ring that suits this tier
-        const tiles = (vw / s) * (vw / (16 / 9) / s);
+        // The tilted camera's trapezoid of ground, at the zoom the client uses.
+        const fp = footprint((vw * TILT_ZOOM) / 2, (vw * TILT_ZOOM) / (16 / 9) / 2);
+        const area = (fp.hx * 2 + (fp.hx * 2 * (1 - VIEW_KEYSTONE)) / (1 + VIEW_KEYSTONE)) / 2 * (fp.up + fp.down);
+        const tiles = area / (s * s);
         expect(tiles).toBeLessThanOrEqual(40000);
         expect(vw).toBeGreaterThan(bodyWidth(mass) * 3);
       }

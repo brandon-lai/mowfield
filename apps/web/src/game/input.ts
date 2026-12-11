@@ -13,6 +13,8 @@ export interface InputHooks {
   onEmoteMenu: (open: boolean, x?: number, y?: number) => void;
   /** Joystick visual: base and knob in CSS px, or null when hidden. */
   onStick: (s: { bx: number; by: number; kx: number; ky: number } | null) => void;
+  /** Screen px -> ground point, so a direction on the tilted screen becomes a heading on the lawn. */
+  ground?: (sx: number, sy: number) => [number, number];
 }
 
 const SEND_MIN_MS = 66; // never faster than ~15 Hz
@@ -202,7 +204,7 @@ export class Input {
       const dx = s.x - s.bx;
       const dy = s.y - s.by;
       const d = Math.hypot(dx, dy);
-      if (d > 6) this.intent.angle = Math.atan2(dy, dx);
+      if (d > 6) this.intent.angle = this.heading(dx, dy);
       this.intent.throttle = Math.min(1, Math.max(0, (d - 6) / 44));
     } else if (this.touchMode) {
       this.intent.throttle = 0;
@@ -211,10 +213,24 @@ export class Input {
       const dy = this.mouse.y - this.anchor.y;
       const d = Math.hypot(dx, dy);
       const r = Math.min(this.el.clientWidth, this.el.clientHeight) * 0.2;
-      if (d > 2) this.intent.angle = Math.atan2(dy, dx);
+      if (d > 2) this.intent.angle = this.heading(dx, dy, true);
       this.intent.throttle = Math.min(1, Math.max(0, (d - 8) / r));
     }
     this.flush(false, now);
+  }
+
+  /**
+   * Heading on the ground for a screen direction from the mower. The mouse
+   * aims at the ground point under it; the joystick's direction is taken at
+   * the mower, so pushing up always drives up the screen.
+   */
+  private heading(dx: number, dy: number, aim = false) {
+    const g = this.hooks.ground;
+    if (!g) return Math.atan2(dy, dx);
+    const k = aim ? 1 : 24 / Math.max(1e-6, Math.hypot(dx, dy));
+    const [ax, ay] = g(this.anchor.x, this.anchor.y);
+    const [bx, by] = g(this.anchor.x + dx * k, this.anchor.y + dy * k);
+    return Math.atan2(by - ay, bx - ax);
   }
 
   private flush(force: boolean, now = performance.now()) {

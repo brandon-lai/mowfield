@@ -10,3 +10,4 @@ export * from "./protocol";
 export * from "./names";
 export * from "./host";
 export * from "./client";
+export * from "./view";

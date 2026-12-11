@@ -26,6 +26,8 @@ uniform vec2 uBounds;    // half extents of a bounded lawn; 0 = endless
 uniform float uDark;     // 0 light, 1 dark
 uniform vec3 uPage;      // page colour (bounded lawn sits on it)
 uniform float uRegrow;   // regrow time multiplier (shader only)
+uniform float uTiltC;    // cos(camera pitch): depth foreshortening at the centre
+uniform float uTiltB;    // keystone per drawing-buffer px (view.ts: K * c / half height)
 
 out vec4 outColor;
 
@@ -325,11 +327,18 @@ float tuftLayer(vec2 pr, vec2 D, float su, float sv, float wid, uint salt, float
 
 void main() {
   vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  vec2 pr = (frag - 0.5 * uRes) * uWpp;
+  // The camera is tilted: un-project this pixel onto the ground (view.ts).
+  vec2 sc = frag - 0.5 * uRes;
+  float gv = sc.y / (uTiltC + uTiltB * sc.y);
+  float gd = 1.0 - uTiltB * gv;
+  vec2 pr = vec2(sc.x * gd, gv) * uWpp;
   vec2 p = uCam + pr;
+  // Blades keep their size on the ground, so they shrink toward the far edge;
+  // anti-aliasing follows the local ground size of a pixel.
+  float lw = uWpp * gd * max(1.0, gd / uTiltC);
   float c = uBladePx * uWpp;
-  float aa = uWpp * 0.9;
-  aaW = uWpp * 0.75;
+  float aa = lw * 0.9;
+  aaW = lw * 0.75;
   bool bounded = uBounds.x > 0.0;
 
   vec2 nrm = vec2(0.0);
@@ -337,7 +346,7 @@ void main() {
 
   // A faint warp keeps long stripe edges from looking ruled.
   vec2 warp = (vec2(vnoise(p / uTexel * 0.7), vnoise(p / uTexel * 0.7 + 41.0)) - 0.5) * uTexel * 0.06;
-  float edgeW = clamp(uWpp / uTexel, 0.01, 0.25);
+  float edgeW = clamp(lw / uTexel, 0.01, 0.25);
   float en = (vnoise(p / (c * 1.3)) - 0.5) * 0.06;
   St g = smoothState(p + warp, en, edgeW);
   vec2 pw = vec2(fbm(p / (uTexel * 2.6) + 3.0), fbm(p / (uTexel * 2.6) + 17.0)) - 0.5;
@@ -373,7 +382,7 @@ void main() {
   float lenK = cut ? mix(0.55, 0.9, g01) : min(g.len, 1.3);
   float jit = cut ? 0.22 : 0.5;
   float su = c * 2.5;
-  float wid = max(c * 0.17, uWpp * 0.4);
+  float wid = max(c * 0.17, lw * 0.4);
   float bz = -1.0, bt = 0.0, ba = 0.0;
   if (featA < 0.99) {
     bladeLayer(pr, D, su, c, jit, lenK, wid, 1u, sd, nrm, bounded, bz, bt, ba);

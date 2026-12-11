@@ -1,4 +1,4 @@
-import { CHUNK, chunkKey, classAtTile, ringAt, RING_COUNT, type TileStore } from "@mowfield/sim";
+import { footprint, TILT, CHUNK, chunkKey, classAtTile, ringAt, RING_COUNT, type TileStore } from "@mowfield/sim";
 import { FRAG, VERT } from "./lawn-shader";
 
 /** Texels per side of the toroidal state texture. */
@@ -93,7 +93,7 @@ export class Lawn {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ["uState", "uRes", "uCam", "uWpp", "uTexel", "uNowQ", "uTime", "uWind", "uBladePx", "uViewW", "uBounds", "uDark", "uPage", "uRegrow"]) this.u[n] = gl.getUniformLocation(p, n);
+    for (const n of ["uState", "uRes", "uCam", "uWpp", "uTexel", "uNowQ", "uTime", "uWind", "uBladePx", "uViewW", "uBounds", "uDark", "uPage", "uRegrow", "uTiltC", "uTiltB"]) this.u[n] = gl.getUniformLocation(p, n);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -204,15 +204,17 @@ export class Lawn {
     return kl;
   }
 
-  private ensureWindow(v: LawnView, viewW: number, viewH: number) {
+  private ensureWindow(v: LawnView, viewW: number) {
     const kl = this.chooseLevel(viewW);
     const S = 1 << kl;
     const m = 6;
+    // The ground in view is the tilted camera's trapezoid; cover its bounding box.
+    const fp = footprint(v.width / 2, v.height / 2);
     const need = {
-      x0: Math.floor((v.cx - viewW / 2) / S) - m,
-      y0: Math.floor((v.cy - viewH / 2) / S) - m,
-      x1: Math.floor((v.cx + viewW / 2) / S) + m,
-      y1: Math.floor((v.cy + viewH / 2) / S) + m,
+      x0: Math.floor((v.cx - fp.hx * v.wpp) / S) - m,
+      y0: Math.floor((v.cy - fp.up * v.wpp) / S) - m,
+      x1: Math.floor((v.cx + fp.hx * v.wpp) / S) + m,
+      y1: Math.floor((v.cy + fp.down * v.wpp) / S) + m,
     };
     const W = this.win;
     if (kl === this.kl && need.x0 >= W.x0 && need.y0 >= W.y0 && need.x1 <= W.x1 && need.y1 <= W.y1) return;
@@ -276,8 +278,9 @@ export class Lawn {
       this.canvas.height = bh;
     }
     const viewW = v.width * v.wpp;
-    const viewH = v.height * v.wpp;
-    this.ensureWindow(v, viewW, viewH);
+    // Choose the texel level by the longer side of the ground in view (portrait phones see far up the screen).
+    const fp = footprint(v.width / 2, v.height / 2);
+    this.ensureWindow(v, Math.max(fp.hx * 2, fp.up + fp.down) * v.wpp);
     this.upload();
     gl.viewport(0, 0, bw, bh);
     gl.clearColor(0, 0, 0, 0);
@@ -296,6 +299,8 @@ export class Lawn {
     gl.uniform2f(u.uBounds, v.bounds ? v.bounds.w / 2 : 0, v.bounds ? v.bounds.h / 2 : 0);
     gl.uniform1f(u.uDark, v.dark);
     gl.uniform1f(u.uRegrow, v.regrow ?? 1);
+    gl.uniform1f(u.uTiltC, TILT.c);
+    gl.uniform1f(u.uTiltB, (TILT.k * TILT.c) / (bh / 2));
     gl.uniform3f(u.uPage, v.page[0], v.page[1], v.page[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

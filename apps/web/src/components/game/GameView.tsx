@@ -15,9 +15,12 @@ const PAGE = { light: [0.953, 0.941, 0.894], dark: [0.059, 0.086, 0.059] } as co
 
 /** The start screen's lawn: a small striped lawn an autopilot mows back and forth. */
 export const DEMO = { w: 28, h: 17, warm: 70 };
+/** Phones in portrait get a squarer demo lawn, so it fills the space above the start card. */
+const DEMO_PHONE = { w: 17, h: 19 };
 
 function startDemo(g: Game) {
-  g.connect(new LocalTransport({ seed: 7, mode: "stripes", bounds: { w: DEMO.w, h: DEMO.h }, demo: true, warm: DEMO.warm, botMin: 0 }), "start", "", "stripes");
+  const b = window.innerWidth < 640 && window.innerHeight > window.innerWidth ? DEMO_PHONE : DEMO;
+  g.connect(new LocalTransport({ seed: 7, mode: "stripes", bounds: { w: b.w, h: b.h }, demo: true, warm: DEMO.warm, botMin: 0 }), "start", "", "stripes");
 }
 
 export function GameView() {

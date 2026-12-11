@@ -1,3 +1,4 @@
+import { footprint, TILT_ZOOM } from "./view";
 import { Field, type Mower, type Stroke, type FieldEvent, viewWidth, eraOf, reachRadius } from "./field";
 import { Bots } from "./bots";
 import { C2S, S2C, W, R, MF, BTN_BURST, BTN_EJECT, ANGLE_Q, rle } from "./protocol";
@@ -226,10 +227,13 @@ export class Host {
 
   viewRect(m: Mower, aspect: number, scale: number) {
     // The view width applies to the longer screen side, so phones in portrait see as far as landscape screens.
-    const v = viewWidth(m.mass, m.tier) * scale;
+    // The camera is tilted (view.ts), so the ground in view is a trapezoid that
+    // reaches further up the screen than down it; send its bounding box.
+    const v = viewWidth(m.mass, m.tier) * scale * TILT_ZOOM;
     const vw = aspect >= 1 ? v : v * aspect;
     const vh = aspect >= 1 ? v / aspect : v;
-    const r = { x0: m.x - vw / 2, y0: m.y - vh / 2, x1: m.x + vw / 2, y1: m.y + vh / 2 };
+    const fp = footprint(vw / 2, vh / 2);
+    const r = { x0: m.x - fp.hx, y0: m.y - fp.up, x1: m.x + fp.hx, y1: m.y + fp.down };
     // A bounded lawn (Stripes mode, the start screen) is shown whole.
     const b = this.field.bounds;
     if (b) {

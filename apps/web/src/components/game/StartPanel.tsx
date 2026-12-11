@@ -21,6 +21,7 @@ export function StartPanel({ onMow, disabled }: { onMow: (name: string, mode: Mo
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-3 sm:p-6">
       <form
+        data-start-panel
         className="card-float pointer-events-auto grid w-full max-w-[34rem] gap-4 p-4 sm:p-5"
         onSubmit={(e) => {
           e.preventDefault();

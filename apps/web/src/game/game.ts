@@ -13,6 +13,9 @@ import {
   turnTau,
   viewWidth,
   wrapAngle,
+  project,
+  unproject,
+  TILT_ZOOM,
   type Mode,
   type MowerSample,
 } from "@mowfield/sim";
@@ -72,6 +75,29 @@ function spring(x: number, v: number, target: number, omega: number, dt: number)
 }
 
 /**
+ * Zoom (world units per px) and camera y that fit a bounded lawn, seen
+ * through the tilted camera, centred in the screen rect (l, t, r, btm).
+ */
+function fitBounded(b: { w: number; h: number }, W: number, H: number, l: number, t: number, r: number, btm: number): [number, number] {
+  let wpp = Math.max(b.w / (r - l), b.h / (btm - t));
+  let cy = 0;
+  // Fur and the soft contact shadow reach a little past the bounds.
+  const hw = b.w / 2 + 1.2;
+  const hh = b.h / 2 + 1.2;
+  for (let i = 0; i < 8; i++) {
+    const cam = { cx: 0, cy, wpp, width: W, height: H };
+    const [, y0] = project(cam, 0, -hh);
+    const [x1, y1] = project(cam, hw, hh);
+    const sw = (x1 - W / 2) * 2;
+    const sh = y1 - y0;
+    wpp *= Math.max(sw / (r - l), sh / (btm - t));
+    // Centre it vertically in the rect.
+    cy += ((y0 + y1) / 2 - (t + btm) / 2) * wpp;
+  }
+  return [wpp, cy];
+}
+
+/**
  * One game: a transport (Web Worker or WebSocket), the client mirror, the lawn
  * and actor renderers, input, audio and the camera. The start screen is the
  * same thing pointed at a small self-mowing demo lawn.
@@ -86,6 +112,7 @@ export class Game {
   private raf = 0;
   private last = 0;
   private cam = { cx: 0, cy: 0, lw: Math.log(0.05), v: 0, vx: 0, vy: 0 };
+  private lastCam = { cx: 0, cy: 0, wpp: 0.05, width: 1, height: 1 };
   private pred: { x: number; y: number; h: number; w: number; tier: number; init: boolean } = { x: 0, y: 0, h: 0, w: 0, tier: 1, init: false };
   private broken = new Map<number, number>();
   private hudAt = 0;
@@ -115,6 +142,7 @@ export class Game {
       onLockedBurst: () => hooks.lockedBurst(),
       onEmoteMenu: (o, x, y) => hooks.emoteMenu(o, x, y),
       onStick: (s) => hooks.stick(s),
+      ground: (sx, sy) => unproject(this.lastCam, sx, sy),
     });
     document.addEventListener("visibilitychange", this.onVis);
   }
@@ -242,18 +270,22 @@ export class Game {
     let ty = C.cy;
     let wpp: number;
     const long = Math.max(this.width, this.height);
-    if (b && this.phase === "start") {
-      // The demo lawn floats whole on the page, with room around it.
-      const fit = Math.max(b.w / (this.width * 0.8), b.h / (this.height * 0.72));
-      wpp = fit;
+    if (b) {
+      // A bounded lawn floats whole on the page: on the start screen in the
+      // space between the top bar and the start card, in Stripes mode between
+      // the top bar and the mower card.
+      const W = this.width;
+      const H = this.height;
+      const top = W < 640 ? 68 : 84;
+      // Phones keep the lawn whole above the start card; wider screens let the
+      // card overlap the lawn's near edge, as the lawn is the page.
+      const bottom = this.phase !== "start" ? H - (W < 640 ? 150 : 130) : W < 640 ? this.panelTop() - 14 : H * 0.8 - 24;
+      const side = W < 640 ? 14 : W * 0.08;
+      [wpp, ty] = fitBounded(b, W, H, side, top, W - side, Math.max(top + 80, bottom));
       tx = 0;
-      ty = b.h * 0.05;
-    } else if (b) {
-      wpp = Math.max(b.w / (this.width * 0.9), b.h / (this.height * 0.82));
-      tx = 0;
-      ty = 0;
     } else if (me) {
-      wpp = viewWidth(me.mass, me.tier) / long;
+      // Zoomed in a touch so the tilted view sees the same ground area as a flat one.
+      wpp = (viewWidth(me.mass, me.tier) / long) * TILT_ZOOM;
       tx = me.x;
       ty = me.y;
     } else wpp = 30 / long;
@@ -276,6 +308,20 @@ export class Game {
     return { cx: C.cx, cy: C.cy, wpp: Math.exp(C.lw), width: this.width, height: this.height };
   }
 
+  private panelAt = -1e9;
+  private panelY = 0;
+  /** Top of the start card in px from the top of the game, measured at most twice a second. */
+  private panelTop() {
+    const now = performance.now();
+    if (now - this.panelAt > 500) {
+      this.panelAt = now;
+      const el = document.querySelector("[data-start-panel]");
+      const r0 = this.root.getBoundingClientRect();
+      this.panelY = el ? el.getBoundingClientRect().top - r0.top : this.height * 0.8;
+    }
+    return this.panelY;
+  }
+
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop);
     if (!this.visible) return;
@@ -294,9 +340,11 @@ export class Game {
       this.pendingTurn = null;
     }
     const cam = this.camera(me, dt);
+    this.lastCam = cam;
     if (me) {
-      this.input.anchor.x = (me.x - cam.cx) / cam.wpp + this.width / 2;
-      this.input.anchor.y = (me.y - cam.cy) / cam.wpp + this.height / 2;
+      const [ax, ay] = project(cam, me.x, me.y);
+      this.input.anchor.x = ax;
+      this.input.anchor.y = ay;
     }
     this.events(me);
 

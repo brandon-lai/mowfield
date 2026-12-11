@@ -1,5 +1,5 @@
-import { Application, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
-import { bodyWidth, deckWidth, MF, obstaclesInBox, threatOf, type ClientMirror, type MowerSample, type Obstacle, T } from "@mowfield/sim";
+import { Application, Container, Graphics, PerspectiveMesh, RenderTexture, Sprite, Text, Texture } from "pixi.js";
+import { bodyWidth, deckWidth, footprint, project, TILT, MF, obstaclesInBox, threatOf, type ClientMirror, type MowerSample, type Obstacle, T } from "@mowfield/sim";
 import { artExtent, renderCar, renderMower, shadowOf } from "./art/mowers";
 import { renderEmote, renderObstacle, renderPile } from "./art/icons";
 
@@ -98,6 +98,10 @@ export class Actors {
   private obsR = new Map<number, number>();
   private obsBox = { x0: 0, y0: 0, x1: -1, y1: -1, wpp: 0 };
   private particles: Particle[] = [];
+  /** The world is drawn flat into this texture, then warped onto the tilted ground. */
+  private rt: RenderTexture | null = null;
+  private warp: PerspectiveMesh | null = null;
+  private rtKey = "";
   private soft!: Texture;
   private fleck!: Texture;
   private tagTex!: Texture;
@@ -109,7 +113,7 @@ export class Actors {
     await this.app.init({ canvas, backgroundAlpha: 0, antialias: true, resolution: dpr, autoDensity: true, autoStart: false, width: canvas.clientWidth || 1, height: canvas.clientHeight || 1, preference: "webgl" });
     this.app.ticker.stop();
     this.world.addChild(this.under, this.cords, this.mowersLayer, this.fxLayer);
-    this.app.stage.addChild(this.world, this.labels);
+    this.app.stage.addChild(this.labels);
     this.soft = Texture.from(softDot(64));
     this.fleck = Texture.from(fleck(32));
     this.tagTex = Texture.from(threadTag(48));
@@ -233,16 +237,25 @@ export class Actors {
   frame(f: ActorFrame) {
     if (!this.ready) return;
     const { cam, mirror } = f;
-    const scale = 1 / cam.wpp;
-    this.world.scale.set(scale);
-    this.world.position.set(cam.width / 2 - cam.cx * scale, cam.height / 2 - cam.cy * scale);
-    const toScreen = (x: number, y: number) => ({ x: (x - cam.cx) * scale + cam.width / 2, y: (y - cam.cy) * scale + cam.height / 2 });
-    const viewW = cam.width * cam.wpp;
-    const viewH = cam.height * cam.wpp;
-    const vx0 = cam.cx - viewW / 2;
-    const vy0 = cam.cy - viewH / 2;
-    const vx1 = cam.cx + viewW / 2;
-    const vy1 = cam.cy + viewH / 2;
+    // The ground in view is the tilted camera's trapezoid (view.ts); its
+    // bounding box is drawn flat into a texture, which a perspective mesh lays
+    // onto the screen. Labels and emotes stay upright in screen space.
+    const fp = footprint(cam.width / 2, cam.height / 2);
+    const vx0 = cam.cx - fp.hx * cam.wpp;
+    const vy0 = cam.cy - fp.up * cam.wpp;
+    const vx1 = cam.cx + fp.hx * cam.wpp;
+    const vy1 = cam.cy + fp.down * cam.wpp;
+    // Texture px per world unit: enough for the magnified near edge.
+    // Capped at a 4096 px texture on very large screens.
+    const cap = 4096 / this.dpr;
+    const kx = Math.min((1 + TILT.k) / cam.wpp, cap / (vx1 - vx0));
+    const ky = Math.min((1 + TILT.k) / (TILT.c * cam.wpp), cap / (vy1 - vy0));
+    this.world.scale.set(kx, ky);
+    this.world.position.set(-vx0 * kx, -vy0 * ky);
+    const toScreen = (x: number, y: number) => {
+      const [sx, sy] = project(cam, x, y);
+      return { x: sx, y: sy };
+    };
     const meId = mirror.myId;
     const meS = f.me;
     this.cords.clear();
@@ -368,7 +381,8 @@ export class Actors {
       const name = m.name || "";
       if (lbl.text !== name) lbl.text = name;
       lbl.visible = f.showNames && !!name && (m.id !== meId || mirror.mode === "classic" || mirror.mode === "zen");
-      lbl.position.set(p.x + (m.bot ? 8 : 0), p.y + (size * 0.42) / cam.wpp + 4);
+      const below = toScreen(s.x, s.y + size * 0.42);
+      lbl.position.set(p.x + (m.bot ? 8 : 0), below.y + 4);
       if (m.bot) {
         if (!n.tag) {
           n.tag = new Sprite(this.tagTex);
@@ -384,7 +398,7 @@ export class Actors {
       if (s.flags & MF.Emote && s.emote > 0) {
         em.texture = this.tex.get(`e${s.emote}`, () => renderEmote(s.emote, 96));
         em.width = em.height = 34;
-        em.position.set(p.x, p.y - (size * 0.4) / cam.wpp - 4);
+        em.position.set(p.x, toScreen(s.x, s.y - size * 0.4).y - 4);
         em.visible = true;
       } else em.visible = false;
     }
@@ -414,7 +428,34 @@ export class Actors {
 
     this.updateObstacles(f, vx0, vy0, vx1, vy1);
     this.stepParticles(f.dt);
+    this.drawWarped(cam, vx0, vy0, vx1, vy1, kx, ky);
     this.app.renderer.render(this.app.stage);
+  }
+
+  private drawWarped(cam: Cam, x0: number, y0: number, x1: number, y1: number, kx: number, ky: number) {
+    // The texture's size in px depends only on the screen, not the zoom.
+    const w = Math.ceil((x1 - x0) * kx - 1e-6);
+    const h = Math.ceil((y1 - y0) * ky - 1e-6);
+    const key = `${w}x${h}@${this.dpr}`;
+    if (key !== this.rtKey) {
+      this.rtKey = key;
+      this.rt?.destroy(true);
+      this.rt = RenderTexture.create({ width: w, height: h, resolution: this.dpr, antialias: true });
+      if (this.warp) this.warp.texture = this.rt;
+      else {
+        this.warp = new PerspectiveMesh({ texture: this.rt, verticesX: 12, verticesY: 12 });
+        this.app.stage.addChildAt(this.warp, 0);
+      }
+    }
+    this.app.renderer.render({ container: this.world, target: this.rt!, clear: true });
+    // The texture spans whole px, so map its exact world extent.
+    x1 = x0 + w / kx;
+    y1 = y0 + h / ky;
+    const a = project(cam, x0, y0);
+    const b = project(cam, x1, y0);
+    const c = project(cam, x1, y1);
+    const d = project(cam, x0, y1);
+    this.warp!.setCorners(a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1]);
   }
 
   private updateObstacles(f: ActorFrame, x0: number, y0: number, x1: number, y1: number) {
@@ -473,6 +514,8 @@ export class Actors {
   }
 
   dispose() {
+    this.rt?.destroy(true);
+    this.world.destroy({ children: true });
     this.app.destroy(false, { children: true, texture: true });
   }
 }
