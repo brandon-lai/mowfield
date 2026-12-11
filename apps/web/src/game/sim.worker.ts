@@ -27,18 +27,30 @@ function autopilot() {
   const b = host.field.bounds;
   const m = s && host.field.mowers.get(s.mowerId);
   if (!m || !b) return;
-  const st = (m as unknown as { demo?: { lane: number; dir: number } }).demo ?? { lane: 0, dir: 1 };
+  const st = (m as unknown as { demo?: { lane: number; dir: number; placed: boolean } }).demo ?? { lane: 0, dir: 1, placed: false };
   (m as unknown as { demo: typeof st }).demo = st;
-  const lanes = Math.floor((b.h - 3) / 1.0);
-  const laneY = (i: number) => -b.h / 2 + 1.6 + (((i % lanes) + lanes) % lanes) * 1.0;
-  const edge = b.w / 2 - 2.2;
+  const lanes = Math.max(1, Math.floor(b.h - 3));
+  // Lanes sit on tile centres one deck apart, so back-and-forth passes lie side by side in two tones.
+  const laneY = (i: number) => Math.floor(-b.h / 2) + 2.5 + (((i % lanes) + lanes) % lanes);
+  const edge = b.w / 2 - 1.8;
+  if (!st.placed) {
+    // Start at the head of the first lane, so the warm-up lays down straight stripes.
+    m.x = -edge;
+    m.y = laneY(0);
+    m.heading = 0;
+    // Move the stroke anchor too, or the teleport would mow a diagonal trail.
+    m.sx = m.x;
+    m.sy = m.y;
+    m.sHeading = 0;
+    st.placed = true;
+  }
   if ((st.dir > 0 && m.x > edge) || (st.dir < 0 && m.x < -edge)) {
     st.dir = -st.dir;
     st.lane = (st.lane + 1) % lanes;
   }
   const dy = laneY(st.lane) - m.y;
   m.input.angle = Math.atan2(Math.max(-1.2, Math.min(1.2, dy * 2.2)), st.dir);
-  m.input.throttle = 0.75;
+  m.input.throttle = 1;
 }
 
 function step() {

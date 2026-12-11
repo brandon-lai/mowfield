@@ -244,10 +244,10 @@ export class Game {
     const long = Math.max(this.width, this.height);
     if (b && this.phase === "start") {
       // The demo lawn floats whole on the page, with room around it.
-      const fit = Math.max(b.w / (this.width * 0.78), b.h / (this.height * 0.7));
+      const fit = Math.max(b.w / (this.width * 0.8), b.h / (this.height * 0.72));
       wpp = fit;
       tx = 0;
-      ty = -b.h * 0.04;
+      ty = b.h * 0.05;
     } else if (b) {
       wpp = Math.max(b.w / (this.width * 0.9), b.h / (this.height * 0.82));
       tx = 0;
@@ -313,6 +313,7 @@ export class Game {
       reduced: this.prefs.reduced,
       bounds: this.mirror.bounds,
       page: this.prefs.page,
+      regrow: this.phase === "start" ? 6 : 1,
     });
     this.actors.frame({ mirror: this.mirror, t: this.mirror.renderTime(0.1), me, cam, time, dt, reduced: this.prefs.reduced, dark: this.prefs.dark, showNames: this.phase === "play", broken: this.broken });
 

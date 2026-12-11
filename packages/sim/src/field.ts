@@ -2,7 +2,7 @@ import { ERAS, GRASSES, MAX_TIER, MODES, type Mode, TIERS, tierDef, tierForMass,
 import { T } from "./tuning";
 import { TileStore, quantDir } from "./tiles";
 import { rasterRing, rasterStroke, q16 } from "./raster";
-import { classAt, classAtTile, isGrass, obstaclesInBox, ringAt, SOLID, spawnPoint, type Obstacle, ObstacleKind } from "./world";
+import { PLAIN_SEED, classAt, classAtTile, isGrass, obstaclesInBox, ringAt, SOLID, spawnPoint, type Obstacle, ObstacleKind } from "./world";
 import { mulberry32 } from "./rng";
 
 export interface Input {
@@ -269,9 +269,9 @@ export class Field {
   authoritative = true;
 
   constructor(o: FieldOptions) {
-    this.seed = o.seed;
-    this.mode = o.mode;
     this.bounds = o.bounds ?? null;
+    this.seed = (this.bounds ? o.seed | PLAIN_SEED : o.seed & ~PLAIN_SEED) >>> 0;
+    this.mode = o.mode;
     this.rand = mulberry32(o.seed ^ 0x5eed);
   }
 

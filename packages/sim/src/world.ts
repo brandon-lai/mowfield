@@ -81,7 +81,16 @@ export const RING_LOOK: RingLook[] = [
 export const FEATURE_CELL = 40;
 export const SPAWN_CLEAR = 36;
 
+/**
+ * Bounded lawns (Stripes mode, the start screen) are plain grass with nothing on
+ * them, so stripe drawings read cleanly. The flag rides in the seed, so the
+ * server and every client mirror agree without another protocol field.
+ */
+export const PLAIN_SEED = 0x40000000;
+export const isPlain = (seed: number) => (seed & PLAIN_SEED) !== 0;
+
 export function featureCell(seed: number, k: number, cx: number, cy: number): FeatureShape | null {
+  if (isPlain(seed)) return null;
   const s = 1 << k;
   const F = FEATURE_CELL * s;
   const ox = cx * F;
@@ -139,6 +148,7 @@ export function featureDist(seed: number, f: FeatureShape, x: number, y: number,
 
 /** Cell class at a world point inside ring k: a Grass (0..7) or a Feature (8..15). */
 export function classAtPoint(seed: number, k: number, x: number, y: number): number {
+  if (isPlain(seed)) return Grass.Lawn;
   const s = 1 << k;
   const F = FEATURE_CELL * s;
   const fcx = Math.floor(x / F);
@@ -176,6 +186,7 @@ export interface Obstacle {
 
 /** Point obstacles in feature cell (k, cx, cy). Deterministic; ids are stable. */
 export function cellObstacles(seed: number, k: number, cx: number, cy: number, out: Obstacle[]) {
+  if (isPlain(seed)) return out;
   const s = 1 << k;
   const F = FEATURE_CELL * s;
   const look = RING_LOOK[k];

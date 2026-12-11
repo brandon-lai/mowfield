@@ -580,8 +580,81 @@ export function renderMower(tier: number, color: number, px: number, t = 0): HTM
   c.scale(s, s);
   const lw = Math.max(1.1 / s, 0.022);
   c.lineJoin = "round";
-  DRAW[tier - 1](c, PALETTES[color % PALETTES.length], { lw, t });
+  const pal = PALETTES[color % PALETTES.length];
+  DRAW[tier - 1](c, pal, { lw, t });
+  embroider(cv, pal);
   return cv;
+}
+
+/**
+ * The patch finish shared by every mower: a satin-stitch sheen across the
+ * fills and a merrowed thread border in the body's dark shade, so the set reads
+ * as embroidered patches sewn onto the lawn. Small sprites get the border only;
+ * stitches finer than a pixel would just be noise.
+ */
+export function embroider(cv: HTMLCanvasElement, pal: MowerPalette) {
+  const px = cv.width;
+  const c = cv.getContext("2d")!;
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  if (px >= 40) {
+    const gap = Math.max(2, px / 90);
+    c.save();
+    c.globalCompositeOperation = "source-atop";
+    c.lineWidth = gap * 0.45;
+    for (let i = -px; i < px * 2; i += gap) {
+      const k = Math.round(i / gap);
+      c.strokeStyle = k % 2 ? "rgba(255,246,225,0.13)" : "rgba(40,20,10,0.12)";
+      c.beginPath();
+      c.moveTo(i, 0);
+      c.lineTo(i - px, px);
+      c.stroke();
+    }
+    c.restore();
+  }
+  // Thread border: the silhouette, grown by a few pixels, laid underneath.
+  const r = Math.max(1, Math.round(px / 70));
+  const sil = document.createElement("canvas");
+  sil.width = sil.height = px;
+  const sc = sil.getContext("2d")!;
+  sc.drawImage(cv, 0, 0);
+  sc.globalCompositeOperation = "source-in";
+  sc.fillStyle = pal.shade;
+  sc.fillRect(0, 0, px, px);
+  c.save();
+  c.globalCompositeOperation = "destination-over";
+  const n = 12;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    c.drawImage(sil, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r));
+  }
+  c.restore();
+  // Merrow stitches on the border: short dark ticks, only where there's room to see them.
+  if (px >= 96) {
+    c.save();
+    c.globalCompositeOperation = "source-atop";
+    const ring = document.createElement("canvas");
+    ring.width = ring.height = px;
+    const rc = ring.getContext("2d")!;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      rc.drawImage(sil, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r));
+    }
+    rc.globalCompositeOperation = "destination-out";
+    rc.drawImage(cv, 0, 0);
+    rc.globalCompositeOperation = "source-atop";
+    rc.strokeStyle = "rgba(30,14,8,0.35)";
+    rc.lineWidth = Math.max(1, r * 0.35);
+    const g = Math.max(3, r * 1.1);
+    for (let i = -px; i < px * 2; i += g) {
+      rc.beginPath();
+      rc.moveTo(i, 0);
+      rc.lineTo(i + px * 0.25, px);
+      rc.stroke();
+    }
+    c.globalCompositeOperation = "source-over";
+    c.drawImage(ring, 0, 0);
+    c.restore();
+  }
 }
 
 export function renderCar(tier: number, color: number, px: number): HTMLCanvasElement {

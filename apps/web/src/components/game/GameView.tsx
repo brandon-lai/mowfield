@@ -14,7 +14,7 @@ import { NoWebGL } from "./NoWebGL";
 const PAGE = { light: [0.953, 0.941, 0.894], dark: [0.059, 0.086, 0.059] } as const;
 
 /** The start screen's lawn: a small striped lawn an autopilot mows back and forth. */
-export const DEMO = { w: 40, h: 24, warm: 36 };
+export const DEMO = { w: 28, h: 17, warm: 70 };
 
 function startDemo(g: Game) {
   g.connect(new LocalTransport({ seed: 7, mode: "stripes", bounds: { w: DEMO.w, h: DEMO.h }, demo: true, warm: DEMO.warm, botMin: 0 }), "start", "", "stripes");

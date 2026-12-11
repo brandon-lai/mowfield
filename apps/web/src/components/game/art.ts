@@ -14,7 +14,8 @@ export function badgeUrl(tier: number, css: number, locked = false) {
       c.save();
       c.translate(size / 2, size / 2);
       c.rotate(-Math.PI / 2);
-      c.drawImage(renderMower(tier, 0, Math.round(size)), -size / 2, -size / 2, size, size);
+      const z = size * 1.3;
+      c.drawImage(renderMower(tier, 0, Math.round(z)), -z / 2, -z / 2, z, z);
       c.restore();
     }, { locked });
     u = cv.toDataURL();
