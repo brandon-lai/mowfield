@@ -99,6 +99,35 @@ Two mowers on one field never share a name: bots re-roll a clashing name, and a 
 
 This answers the PRD's open question. The start screen opens on Zen ("Nobody can mow you. Just mow."), with Classic one tap away. The PRD's first success metric is whether "people stay because mowing feels good"; Zen protects that for the first session, and Classic is right there for anyone who wants stakes.
 
+### Orbit stays
+
+This answers the PRD's open question about ending the ladder at the Frontier.
+
+- **Tiers 1 to 17 are real mowers and machines.** Orbit (Tiers 18 to 20) arrives only after hours of mowing.
+- **It's the payoff.** It's where the camera's long zoom-out pays off: the field curves into a small planet, and the Moon barber cuts crater rings.
+- **Re-Seed needs it.** Reaching Tier 20 is what starts Re-Seed, so ending at the Frontier would remove the endless loop's trigger.
+
+The grounded feel is protected where most players spend their time.
+
+### No mass is kept when you're mowed
+
+This answers the PRD's open question about keeping 10%, capped at Tier 3.
+
+- **What happens:** a mowed player respawns at Tier 1, with their best tier kept on the card, 3 s of tailwind and a 5 s spawn shield, as the PRD's own rules table says.
+- **Why not keep mass:** a mass carry-over would blunt the one real stake in Classic.
+- **Calm is covered elsewhere:** Zen already exists for people who don't want that stake, and Tier 3 comes back in about a minute anyway (see Measurements).
+
+The keep share would be a single constant if playtests say otherwise.
+
+### Monetisation: none now, cosmetic only later
+
+Payments are out of scope, so nothing is sold. If that changes, sell only cosmetics that never touch size or speed:
+- merrow thread colours;
+- badge patches;
+- emote sets.
+
+Never sell body liveries, because the livery is how other players read your size class at a glance.
+
 ## Endless and sharing (Phase 4)
 
 ### Re-Seed: a new layer is a new look, on the same field
