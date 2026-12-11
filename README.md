@@ -77,6 +77,46 @@ Two mowers on one field never share a name: bots re-roll a clashing name, and a 
 
 This answers the PRD's open question. The start screen opens on Zen ("Nobody can mow you. Just mow."), with Classic one tap away. The PRD's first success metric is whether "people stay because mowing feels good"; Zen protects that for the first session, and Classic is right there for anyone who wants stakes.
 
+## Online play: changes from the PRD's architecture
+
+The PRD's figure (page 12) has one Node or Bun game server per field on uWebSockets.js, servers in a few regions, and Redis for matchmaking and boards. No Node host is set up for this project, and signing up for one needs a card, so online play runs on Cloudflare instead:
+
+| PRD | Shipped | Why |
+| --- | --- | --- |
+| One Node/Bun server per field, uWebSockets.js | One **Durable Object per field** (`FieldDO`), WebSockets through the Worker | Each object is single-threaded and runs near the first player, like one process per field. The game loop lives in `apps/server/src/room.ts`, which knows nothing about Cloudflare: a Node + uWebSockets.js server would feed `Room` the same way, so a move swaps only `field.ts` and `index.ts`. |
+| Redis for matchmaking and the field list | One **registry Durable Object** (`RegistryDO`) | Fields report their player count on every join and leave and once a minute. The registry keeps that map in its own SQLite-backed storage (one value, one row written per change), because the production soak showed an idle registry is evicted within seconds and an in-memory map vanished with it. |
+| Postgres/Redis for boards, the gallery and metrics | **Cloudflare D1** (`mowfield-db`) | Both free Supabase slots are live products, so no new project. The SQL in `apps/server/migrations` is plain SQLite that ports to Postgres (text ids, integer times, no SQLite-only types). |
+| Object storage for stripe art | **No object storage.** A drawing is its compact tile grid (direction and mow time per tile, deflate-compressed) in D1; the client and the `og:image` route render the picture from it | R2 would need Brandon to enable it. A drawing is a few KB this way. |
+| Servers in a few regions | Cloudflare places each field's object near whoever creates it | No region list to run. |
+| Live tile state in memory | Same, and only in memory | Grass regrows within 4 minutes, so losing it on eviction is harmless. A field with nobody connected stops ticking; when someone joins it catches up from timestamps, and after 5 minutes asleep it starts fresh. Only daily boards, the gallery and the play log are persisted. |
+
+Other server decisions:
+
+- **Compatibility date 2026-11-20.** Newer dates deliver binary WebSocket frames as `Blob`, so the field sets `binaryType = "arraybuffer"` after `accept()` and still handles a Blob. `/health` shows per-field counters (players, bots, ticks, packets received, rejected and applied, loop gap, stalls), so a decoding fault shows up in one curl.
+- **The address** is the account's workers.dev subdomain: https://mowfield-server.flockfield-server.workers.dev (`/version` serves the deployed commit). The subdomain "flockfield-server" was already the account's; only the `mowfield-server` Worker is ours.
+- **Input goes out only when it changes, at most 10 times a second** (`SEND_MIN_MS = 100` in `apps/web/src/game/input.ts`). The sim runs at 30 Hz and snapshots go out at 20 Hz; 10 Hz input still lands a turn within one snapshot, and it keeps incoming messages (the free plan's request budget) down.
+- **Clients send only steering and buttons.** Join carries a name, a Re-Seed star token (the server verifies it and ignores anything it didn't sign) and the party friend's id; input carries an angle, throttle and buttons. Any other message, an oversize frame or a value out of range is counted as rejected and ignored (tested in `apps/server/test/room.test.ts` and `packages/sim/test/host.test.ts`).
+- **Party links put you next to your friend.** `/?party=<field>&with=<id>` joins that field and spawns you on clear grass 8 units plus the friend's body width away (`T.PARTY_SPAWN_DIST`, backyard ring only), falling back to a normal spawn.
+- **Admin secret.** Moderation and the metrics summary need `Authorization: Bearer <ADMIN_SECRET>`. To rotate it: `cd apps/server && openssl rand -hex 32 | npx wrangler@4 secret put ADMIN_SECRET`.
+- **Deploying the Worker** happens only from a clean tree at a pushed commit: `cd apps/server && npx wrangler@4 deploy --var GIT_SHA:$(git rev-parse HEAD)`, then `curl …/version`. Cloudflare's GitHub app (deploy on push) isn't connected, because that needs Brandon; it's an optional next step.
+
+### Free-plan headroom
+
+Measured on gate run 1 (20 headless clients plus 2 browsers, 22 players and 8 bots on one field, about 7 minutes): the field Durable Object used about 2.3 s of CPU per minute (`durableObjectsPeriodicGroups`), its loop ran at about 30 ticks/s with a p50/p99 gap of 32/33 ms and no stalls, and each client received 19.9 snapshots/s at 3.0 KB/s (p50; max 5.1 KB/s) while sending 8.6 input messages/s.
+
+The Workers Free limits that bind, and what fits in them:
+
+| Limit (per day) | What uses it | Fits |
+| --- | --- | --- |
+| 13,000 GB-s of Durable Object duration | A field with anyone on it stays awake: 128 MB × 3,600 s = 450 GB-s per field-hour | about 29 field-hours |
+| 100,000 requests | Incoming WebSocket messages count at 20:1. 8.6 msg/s is about 1,550 requests per player-hour | about 65 player-hours |
+| 100,000 D1 rows written | Boards, gallery, events: a few rows per round | not the limit |
+| CPU time | The loop is a `setTimeout` chain inside the field object (no alarms, so no extra requests); measured CPU is about 4% of wall time with 30 mowers | not the limit |
+
+So on Free, about 65 player-hours a day fit (for example, 8 people playing 8 hours, or a busy evening with 20 people for 3 hours), bounded by WebSocket requests first. An empty field stops ticking and is evicted, so idle time costs nothing. Halving input to 5 Hz would roughly double the player-hours, at some cost to turning feel; we kept 10 Hz.
+
+**Workers Paid ($5/month, Brandon's call, not done):** 1M requests and 400,000 GB-s a month are included, then $0.15 per million requests and $12.50 per million GB-s, about half a cent per extra field-hour. There are no daily caps, so a launch spike degrades into a small bill instead of refused connections.
+
 ## Tuning log: changes from the PRD's starting values
 
 The PRD says every number is a starting value. These are the ones changed or added, and why. Every rule is covered by a test in `packages/sim/test`.
