@@ -273,6 +273,56 @@ function reel(c: C, x: number, y: number, len: number, wid: number, p: MowerPale
   box(c, x, y + wid / 2 + len * 0.12, len * 1.15, len * 0.36, len * 0.12, p.body, lw);
 }
 
+/** A reel cylinder across the mower: a drum shaded round, with bold helical blades. */
+function reelDrum(c: C, x: number, len: number, wid: number, p: MowerPalette, lw: number) {
+  const P = new Path2D();
+  P.roundRect(x - len / 2, -wid / 2, len, wid, len * 0.3);
+  c.fillStyle = METAL;
+  c.fill(P);
+  c.save();
+  c.clip(P);
+  const g = c.createLinearGradient(x - len / 2, 0, x + len / 2, 0);
+  g.addColorStop(0, "rgba(40,16,8,0.35)");
+  g.addColorStop(0.45, "rgba(255,248,230,0.35)");
+  g.addColorStop(1, "rgba(40,16,8,0.4)");
+  c.fillStyle = g;
+  c.fillRect(x - len / 2, -wid / 2, len, wid);
+  c.strokeStyle = INK;
+  c.lineWidth = lw * 1.25;
+  c.lineCap = "round";
+  for (let y = -wid / 2 - len; y <= wid / 2 + len; y += wid / 6) {
+    c.beginPath();
+    c.moveTo(x - len / 2, y);
+    c.lineTo(x + len / 2, y + len * 0.85);
+    c.stroke();
+  }
+  c.restore();
+  c.lineWidth = lw;
+  c.strokeStyle = INK;
+  c.stroke(P);
+  for (const s of [-1, 1]) box(c, x, s * (wid / 2 + 0.02), len * 1.1, 0.07, 0.03, p.body, lw);
+}
+
+/** A thick power cord through the given points, outlined like every other part. */
+function cord(c: C, pts: number[][], lw: number) {
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  c.beginPath();
+  c.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+    c.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+  }
+  const e = pts[pts.length - 1];
+  c.lineTo(e[0], e[1]);
+  c.strokeStyle = INK;
+  c.lineWidth = lw * 4.2;
+  c.stroke();
+  c.strokeStyle = CORD;
+  c.lineWidth = lw * 2.2;
+  c.stroke();
+}
+
 export interface DrawOpts {
   /** Line width in units (outline weight scales with the sprite). */
   lw: number;
@@ -281,61 +331,98 @@ export interface DrawOpts {
 }
 
 export const DRAW: ((c: C, p: MowerPalette, o: DrawOpts) => void)[] = [
-  // 1 Push reel mower: a chunky T of a patch, so it reads at its small real
-  // size: a filled handle stem and grip, a body with a grey reel window and a
-  // yellow motor plate, dark wheels at the corners.
+  // 1 Push reel mower: no engine. A spiral reel cylinder across the front
+  // between two tall, thin wheels, a roller behind it and a long A-frame
+  // handle. The reel's helical blades are the read.
   (c, p, { lw }) => {
-    box(c, -0.56, 0, 0.82, 0.18, 0.07, p.body, lw);
-    box(c, -0.99, 0, 0.2, 0.8, 0.09, p.body, lw);
-    box(c, -1.0, 0, 0.09, 0.52, 0.04, SEAT, lw * 0.7);
-    for (const sx of [-0.06, 0.36]) for (const sy of [-0.5, 0.5]) box(c, sx, sy, 0.22, 0.18, 0.06, TYRE, lw);
-    box(c, 0.15, 0, 0.66, 0.9, 0.14, p.body, lw);
-    reel(c, 0.27, 0, 0.26, 0.6, p, lw, false);
-    box(c, -0.05, 0, 0.16, 0.52, 0.05, ACCENT, lw);
+    handle(c, -0.2, 0.84, 0.86, lw);
+    box(c, -0.3, 0, 0.13, 0.74, 0.06, METAL_D, lw);
+    for (const s of [-1, 1]) {
+      box(c, 0.1, s * 0.56, 0.66, 0.16, 0.08, TYRE, lw);
+      disc(c, 0.1, s * 0.56, 0.085, p.body, lw);
+    }
+    reelDrum(c, 0.12, 0.38, 0.9, p, lw);
+    box(c, -0.12, 0, 0.1, 0.94, 0.04, p.body, lw);
   },
-  // 2 Corded electric mower
+  // 2 Corded electric mower: a smooth plastic deck with a vented motor dome
+  // and a thick orange cord clipped along the handle and off the back (in
+  // play the cord keeps trailing where the mower has been).
   (c, p, { lw }) => {
     handle(c, -0.3, 0.7, 0.58, lw);
-    wheel(c, -0.25, -0.42, 0.22, 0.12, lw);
-    wheel(c, -0.25, 0.42, 0.22, 0.12, lw);
-    wheel(c, 0.3, -0.42, 0.22, 0.12, lw);
-    wheel(c, 0.3, 0.42, 0.22, 0.12, lw);
-    box(c, 0.03, 0, 0.78, 0.8, 0.22, p.body, lw);
-    gleam(c, 0.03, 0, 0.78, 0.8, 0.22, p.lite);
-    box(c, 0.03, 0, 0.36, 0.36, 0.12, p.trim, lw);
-    c.fillStyle = CORD;
-    disc(c, -0.95, 0.12, 0.06, CORD, lw);
+    for (const [x, y] of [[-0.25, -0.44], [-0.25, 0.44], [0.3, -0.44], [0.3, 0.44]]) disc(c, x, y, 0.1, TYRE, lw);
+    box(c, 0.03, 0, 0.8, 0.82, 0.3, p.body, lw);
+    gleam(c, 0.03, 0, 0.8, 0.82, 0.3, p.lite);
+    disc(c, 0.06, 0, 0.23, p.trim, lw);
+    c.strokeStyle = INK;
+    c.lineWidth = lw * 0.9;
+    c.lineCap = "round";
+    for (let i = -2; i <= 2; i++) {
+      c.beginPath();
+      c.moveTo(0.06 + i * 0.07, -0.11);
+      c.lineTo(0.06 + i * 0.07, 0.11);
+      c.stroke();
+    }
+    cord(c, [[0.0, 0.2], [-0.3, 0.27], [-0.72, 0.25], [-0.98, 0.22], [-1.14, 0.34], [-1.3, 0.3]], lw);
+    box(c, -0.98, 0.22, 0.13, 0.13, 0.04, ACCENT, lw);
   },
-  // 3 Gas push mower
+  // 3 Gas push mower: a square steel deck with a gas engine on top: a round
+  // recoil starter, a yellow fuel cap, a muffler, and the pull cord running
+  // back to a T-grip on the handle.
   (c, p, { lw }) => {
     handle(c, -0.32, 0.72, 0.6, lw);
-    wheel(c, -0.28, -0.44, 0.24, 0.13, lw);
-    wheel(c, -0.28, 0.44, 0.24, 0.13, lw);
-    wheel(c, 0.32, -0.44, 0.24, 0.13, lw);
-    wheel(c, 0.32, 0.44, 0.24, 0.13, lw);
-    box(c, 0.02, 0, 0.84, 0.84, 0.18, p.body, lw);
-    gleam(c, 0.02, 0, 0.84, 0.84, 0.18, p.lite);
-    disc(c, 0.04, 0, 0.22, METAL_D, lw);
-    disc(c, 0.04, 0, 0.13, METAL, lw);
-    box(c, 0.3, 0.2, 0.12, 0.12, 0.04, SEAT, lw);
-  },
-  // 4 Self-propelled mower
-  (c, p, { lw }) => {
-    handle(c, -0.34, 0.72, 0.62, lw);
-    wheel(c, -0.28, -0.47, 0.32, 0.16, lw);
-    wheel(c, -0.28, 0.47, 0.32, 0.16, lw);
-    wheel(c, 0.34, -0.45, 0.24, 0.13, lw);
-    wheel(c, 0.34, 0.45, 0.24, 0.13, lw);
-    box(c, 0.02, 0, 0.9, 0.88, 0.2, p.body, lw);
-    gleam(c, 0.02, 0, 0.9, 0.88, 0.2, p.lite);
-    box(c, 0.0, -0.52, 0.3, 0.16, 0.05, p.shade, lw);
-    disc(c, 0.06, 0.04, 0.22, METAL_D, lw);
-    disc(c, 0.06, 0.04, 0.12, p.trim, lw);
+    for (const [x, y] of [[-0.28, -0.46], [-0.28, 0.46], [0.32, -0.46], [0.32, 0.46]]) disc(c, x, y, 0.12, TYRE, lw);
+    box(c, 0.02, 0, 0.84, 0.86, 0.16, p.body, lw);
+    gleam(c, 0.02, 0, 0.84, 0.86, 0.16, p.lite);
+    box(c, 0.32, -0.27, 0.12, 0.24, 0.04, METAL_D, lw);
+    disc(c, 0.02, 0, 0.27, METAL_D, lw);
+    disc(c, 0.02, 0, 0.18, METAL, lw);
+    disc(c, 0.02, 0, 0.06, INK, lw);
+    disc(c, 0.26, 0.24, 0.075, ACCENT, lw);
     c.strokeStyle = INK;
-    c.lineWidth = lw * 2.4;
+    c.lineWidth = lw * 1.6;
     c.beginPath();
-    c.moveTo(-0.82, -0.2);
-    c.lineTo(-0.82, 0.2);
+    c.moveTo(-0.12, 0.08);
+    c.quadraticCurveTo(-0.5, 0.2, -0.86, 0.12);
+    c.stroke();
+    c.strokeStyle = p.trim;
+    c.lineWidth = lw * 0.7;
+    c.stroke();
+    box(c, -0.86, 0.12, 0.08, 0.2, 0.03, SEAT, lw);
+  },
+  // 4 Self-propelled mower: the gas mower's engine on a longer deck, with big
+  // treaded rear drive wheels, a belt cover between them and a yellow drive
+  // bail across the handle that you hold to make it pull.
+  (c, p, { lw }) => {
+    handle(c, -0.36, 0.7, 0.64, lw);
+    for (const s of [-1, 1]) {
+      box(c, -0.3, s * 0.5, 0.42, 0.22, 0.08, TYRE, lw);
+      c.strokeStyle = "#57504a";
+      c.lineWidth = lw * 0.8;
+      for (let i = -2; i <= 2; i++) {
+        c.beginPath();
+        c.moveTo(-0.3 + i * 0.075, s * 0.5 - 0.08);
+        c.lineTo(-0.3 + i * 0.075 + 0.03, s * 0.5 + 0.08);
+        c.stroke();
+      }
+      disc(c, 0.36, s * 0.45, 0.1, TYRE, lw);
+    }
+    box(c, 0.04, 0, 0.92, 0.86, 0.18, p.body, lw);
+    gleam(c, 0.04, 0, 0.92, 0.86, 0.18, p.lite);
+    box(c, -0.38, 0, 0.16, 0.62, 0.05, p.shade, lw);
+    disc(c, 0.1, 0, 0.25, METAL_D, lw);
+    disc(c, 0.1, 0, 0.16, p.trim, lw);
+    disc(c, 0.1, 0, 0.05, INK, lw);
+    disc(c, 0.34, -0.24, 0.07, ACCENT, lw);
+    c.lineCap = "round";
+    c.strokeStyle = INK;
+    c.lineWidth = lw * 3.4;
+    c.beginPath();
+    c.moveTo(-0.92, -0.3);
+    c.lineTo(-0.98, 0);
+    c.lineTo(-0.92, 0.3);
+    c.stroke();
+    c.strokeStyle = ACCENT;
+    c.lineWidth = lw * 1.8;
     c.stroke();
   },
   // 5 Riding mower
