@@ -781,9 +781,23 @@ export class Field {
     if (m.tier === MAX_TIER) this.reseed(m);
   }
 
-  /** Planet barber reached: restart at Tier 1 with a star and a growth bonus. */
+  /**
+   * Planet barber reached: restart at Tier 1 with a star and a growth bonus,
+   * back in the Backyard ring (a Tier 1 mower can't cut Orbit's moon grass).
+   */
   reseed(m: Mower) {
     m.stars++;
+    if (!this.bounds) {
+      const p = spawnPoint(this.seed, this.spawnN++, 0);
+      m.x = q16(p.x);
+      m.y = q16(p.y);
+      m.sx = m.x;
+      m.sy = m.y;
+      m.speed = 0;
+      m.cord = [];
+      m.stripeDist = 0;
+      m.spawnedAt = this.now;
+    }
     m.mass = T.START_MASS;
     m.tier = 1;
     m.lifeTier = 1;

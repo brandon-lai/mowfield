@@ -4,6 +4,7 @@ import { TIERS, tierForMass, Grass } from "../src/tables";
 import { T } from "../src/tuning";
 import { rasterStroke } from "../src/raster";
 import { cuttableBy, field, findRow, massFor, put, run, SEED } from "./helpers";
+import { classAt, ringAt } from "../src/world";
 
 describe("growth", () => {
   it("size grows with the square root of mass (doubling mass is ~1.41x larger)", () => {
@@ -100,6 +101,9 @@ describe("growth", () => {
     expect(m.tier).toBe(1);
     expect(m.mass).toBe(T.START_MASS);
     expect(f.events.some((e) => e.t === "reseed")).toBe(true);
+    // Back in the Backyard, where a Tier 1 deck can cut the grass.
+    expect(ringAt(m.x, m.y)).toBe(0);
+    expect(cuttableBy(1)(classAt(SEED, m.x, m.y))).toBe(true);
   });
 
   it("tierForMass follows the ladder unlocks", () => {

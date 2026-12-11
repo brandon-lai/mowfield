@@ -351,6 +351,9 @@ describe("client mirror", () => {
     const m = h.field.mowers.get(h.sessions.get(1)!.mowerId)!;
     // The widest view anyone plays (reaching Tier 20 re-seeds at once).
     Object.assign(m, { mass: TIERS[18].unlock * 1.3, tier: 19, bestTier: 19, lifeTier: 19, x: 200000, y: 0, shieldUntil: 1e9 });
+    // This test is about the view: its first crater ring can out-grow Tier 20,
+    // and a Re-Seed would send the mower home to the Backyard.
+    h.field.reseed = () => {};
     h.onMessage(1, encodeInput(0, 1, 0, 0));
     bytes = 0;
     let steady = 0;
