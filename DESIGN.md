@@ -213,6 +213,11 @@ Chunky, hand-drawn SVG icons with dark outlines and flat warm fills (sound, them
 
 One reviewer with no build history read the PRD, this file, craft.md, the capture matrix and contrast output, and followed better-interface. Verdict: **fix**, for one HIGH (one-tap leave with no confirmation). The whole list was fixed in one batch: the HIGH, four MEDIUMs (keyboard steering, the tiny portrait Stripes lawn, colliding name labels, faint dark-mode stripes) and five LOWs (a stretched boards card, a time value that broke across lines, middle-dot strings, a placeholder that gave an instruction, and a toast that showed an internal code). The fixes were recaptured (`files/shots/final/fix1`) and sent back for a verdict on the fixes only.
 
+Round 2 verdict: **ship**. It found three things the fixes themselves caused, and all three were fixed in 8537b08 without a third review (the review stops at two rounds):
+- **MEDIUM:** portrait 44×72 drawings sat in landscape boxes. The end dialog, gallery tiles and drawing page now take their aspect ratio from the drawing.
+- **LOW:** arrow keys could steer while focus was in the menu. They now never steer inside a menu, dialog or listbox.
+- **LOW:** the name placeholder read like a typed value. It now says "e.g. Clover Reel".
+
 ## Measured
 
 Contrast and design-pass results are recorded in the README under "Verification".
