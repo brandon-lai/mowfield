@@ -105,6 +105,17 @@ describe("mowers vs mowers", () => {
     expect(m.mass).toBeLessThan(3000 * 0.86);
   });
 
+  it("obstacles too small to see at your zoom (under 8% of your radius) pass under you", () => {
+    const sp = findObstacle(SEED, 0, [ObstacleKind.Sprinkler]);
+    const f = field("zen");
+    const m = put(f, 6, sp.x - 0.2, sp.y, 0, { mass: 2000 });
+    expect(sp.r).toBeLessThan((bodyWidth(2000) / 2) * T.OBSTACLE_MIN_SHARE);
+    expect(sp.r).toBeGreaterThan((bodyWidth(2000) / 2) * 0.05);
+    f.step();
+    expect(m.x).toBeCloseTo(sp.x - 0.2, 0);
+    expect(f.events.some((e) => e.t === "obstacle" && e.obstacle === sp.id)).toBe(false);
+  });
+
   it("the Flail tractor breaks rocks free; the Zeppelin floats over them", () => {
     const rock = findObstacle(SEED, 2, [ObstacleKind.Rock]);
     const f = field("zen");

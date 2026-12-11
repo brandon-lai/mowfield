@@ -112,10 +112,6 @@ St smoothState(vec2 p, float edgeNoise, float edgeW) {
       if (w > bestF) { bestF = w; r.fcls = cls; }
       cls = 1; cover = 0.0;
     }
-    vec3 lo, mid, hi; float len;
-    grassPal(cls, lo, mid, hi, len);
-    r.lo += w * lo; r.mid += w * mid; r.hi += w * hi;
-    r.len += w * len;
     float wc = w * cover;
     cov += wc;
     fade += wc * fd;
@@ -131,6 +127,25 @@ St smoothState(vec2 p, float edgeNoise, float edgeW) {
   return r;
 }
 
+// Grass-class colour, blended across four texels at a noise-warped position so
+// the borders between lawn, clover and tall grass wander like real patches
+// instead of following the tile grid.
+void palAt(vec2 q, inout St r) {
+  vec2 g = q / uTexel - 0.5;
+  ivec2 i0 = ivec2(floor(g));
+  vec2 f = smoothstep(0.0, 1.0, fract(g));
+  for (int k = 0; k < 4; k++) {
+    ivec2 o = ivec2(k & 1, k >> 1);
+    float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+    int cls = int(texelFetch(uState, (i0 + o) & ivec2(511), 0).a & 15u);
+    if (cls >= 8) cls = 1;
+    vec3 lo, mid, hi; float len;
+    grassPal(cls, lo, mid, hi, len);
+    r.lo += w * lo; r.mid += w * mid; r.hi += w * hi;
+    r.len += w * len;
+  }
+}
+
 // ---------- palette ----------
 // Each class is a light ramp: shadowed (bottom-left of the view) -> mid ->
 // sunlit (top-right). Lawn is sampled from the visual reference's captures:
@@ -139,8 +154,8 @@ void grassPal(int c, out vec3 lo, out vec3 mid, out vec3 hi, out float len) {
   lo = vec3(0.155, 0.405, 0.150); mid = vec3(0.400, 0.640, 0.160); hi = vec3(0.610, 0.790, 0.190); len = 1.0;
   if (c == 0) { // clover: cooler, rounder, shorter
     lo = vec3(0.140, 0.400, 0.190); mid = vec3(0.360, 0.625, 0.230); hi = vec3(0.560, 0.775, 0.300); len = 0.8;
-  } else if (c == 2) { // tall grass: deeper and longer
-    lo = vec3(0.11, 0.30, 0.11); mid = vec3(0.25, 0.45, 0.12); hi = vec3(0.45, 0.60, 0.15); len = 1.3;
+  } else if (c == 2) { // tall grass: the lawn's hue, a step deeper, longer blades
+    lo = vec3(0.125, 0.350, 0.125); mid = vec3(0.330, 0.570, 0.140); hi = vec3(0.530, 0.715, 0.170); len = 1.3;
   } else if (c == 3) { // wildflowers: meadow green
     lo = vec3(0.17, 0.36, 0.13); mid = vec3(0.36, 0.53, 0.17); hi = vec3(0.58, 0.68, 0.24); len = 1.2;
   } else if (c == 4) { // wheat: gold
@@ -325,6 +340,8 @@ void main() {
   float edgeW = clamp(uWpp / uTexel, 0.01, 0.25);
   float en = (vnoise(p / (c * 1.3)) - 0.5) * 0.06;
   St g = smoothState(p + warp, en, edgeW);
+  vec2 pw = vec2(fbm(p / (uTexel * 2.6) + 3.0), fbm(p / (uTexel * 2.6) + 17.0)) - 0.5;
+  palAt(p + pw * uTexel * 5.0, g);
 
   // Light: mostly left to right, deep green at bottom-left and sunlit
   // yellow-green at top-right (top-left stays mid-dark), anchored to a bounded

@@ -73,6 +73,8 @@ export const T = {
   OBSTACLE_TIER: 4,
   OBSTACLE_COST: 0.15,
   OBSTACLE_COOLDOWN: 1.5,
+  /** Obstacles with a radius under this share of the mower's radius pass under it: too small to see at that zoom. */
+  OBSTACLE_MIN_SHARE: 0.08,
   BED_COST: 0.1,
   BED_COOLDOWN: 1.5,
 

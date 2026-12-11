@@ -32,6 +32,8 @@ const PREY = 0x3d7fb5;
 const SHIELD = 0xfaf8f1;
 const CORD = 0xe58a2b;
 
+const HAZARD_MIN_PX = 16;
+
 function bucket(px: number) {
   let b = 16;
   while (b < px && b < 512) b *= 2;
@@ -93,6 +95,7 @@ export class Actors {
   private tex = new TexCache();
   private piles = new Map<number, Sprite>();
   private obstacles = new Map<number, Sprite>();
+  private obsR = new Map<number, number>();
   private obsBox = { x0: 0, y0: 0, x1: -1, y1: -1, wpp: 0 };
   private particles: Particle[] = [];
   private soft!: Texture;
@@ -422,7 +425,9 @@ export class Actors {
       const padX = (x1 - x0) * 0.4;
       const padY = (y1 - y0) * 0.4;
       this.obsBox = { x0: x0 - padX, y0: y0 - padY, x1: x1 + padX, y1: y1 + padY, wpp };
-      const list: Obstacle[] = obstaclesInBox(f.mirror.seed, this.obsBox.x0, this.obsBox.y0, this.obsBox.x1, this.obsBox.y1, wpp * 2.5);
+      // Anything that can cost you mass is never culled as too small to see.
+      const hz = this.hazardMin(f);
+      const list: Obstacle[] = obstaclesInBox(f.mirror.seed, this.obsBox.x0, this.obsBox.y0, this.obsBox.x1, this.obsBox.y1, Math.min(wpp * 4, hz));
       const keep = new Set<number>();
       const b = f.mirror.bounds;
       for (const o of list.slice(0, 600)) {
@@ -435,6 +440,7 @@ export class Actors {
           s.anchor.set(0.5);
           s.position.set(o.x, o.y);
           s.width = s.height = o.r * 2.6;
+          this.obsR.set(o.id, o.r);
           s.rotation = ((o.id % 13) / 13) * Math.PI * 2;
           this.under.addChild(s);
           this.obstacles.set(o.id, s);
@@ -443,13 +449,27 @@ export class Actors {
       for (const [id, s] of this.obstacles) if (!keep.has(id)) {
         s.destroy();
         this.obstacles.delete(id);
+        this.obsR.delete(id);
       }
     }
     const now = f.mirror.serverNow;
+    const hz = this.hazardMin(f);
+    // A hazard is drawn at least HAZARD_MIN_PX across so a big mower can see it coming.
+    const minW = (HAZARD_MIN_PX / 2.6) * wpp;
     for (const [id, s] of this.obstacles) {
       const until = f.broken.get(id);
       s.alpha = until !== undefined && until > now ? 0.15 : 1;
+      const r = this.obsR.get(id) ?? 0;
+      const w = r >= hz ? Math.max(r, minW) * 2.6 : r * 2.6;
+      if (s.width !== w) s.width = s.height = w;
     }
+  }
+
+  /** Smallest obstacle radius that can hurt my mower, or Infinity when none can. */
+  private hazardMin(f: ActorFrame) {
+    const me = f.me;
+    if (!me || me.tier < T.OBSTACLE_TIER || me.tier === 16 || me.tier === 18) return Infinity;
+    return (bodyWidth(me.mass) / 2) * T.OBSTACLE_MIN_SHARE;
   }
 
   dispose() {

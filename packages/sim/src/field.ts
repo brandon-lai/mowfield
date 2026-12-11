@@ -509,9 +509,9 @@ export class Field {
     }
     if (m.tier < T.OBSTACLE_TIER || floats || this.now < m.obstacleReady) return;
     const r = bodyWidth(m.mass) / 2;
-    const near = obstaclesInBox(this.seed, m.x - r - 2, m.y - r - 2, m.x + r + 2, m.y + r + 2, r * 0.05);
+    const near = obstaclesInBox(this.seed, m.x - r - 2, m.y - r - 2, m.x + r + 2, m.y + r + 2, r * T.OBSTACLE_MIN_SHARE);
     for (const o of near) {
-      if (this.broken.has(o.id)) continue;
+      if (this.broken.has(o.id) || o.r < r * T.OBSTACLE_MIN_SHARE) continue;
       const d = Math.hypot(o.x - m.x, o.y - m.y);
       if (d > r * 0.8 + o.r) continue;
       if (m.tier === 11 && (o.kind === ObstacleKind.Rock || o.kind === ObstacleKind.Boulder || o.kind === ObstacleKind.HayBale)) {
