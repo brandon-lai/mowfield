@@ -17,7 +17,9 @@ export interface InputHooks {
   ground?: (sx: number, sy: number) => [number, number];
 }
 
-const SEND_MIN_MS = 66; // never faster than ~15 Hz
+// 10 Hz at most: online, every message counts against the Workers request budget
+// (README: free-plan headroom). My own turn is predicted locally, so it still shows in one frame.
+const SEND_MIN_MS = 100;
 const KEEPALIVE_MS = 1500;
 const LONG_PRESS_MS = 520;
 

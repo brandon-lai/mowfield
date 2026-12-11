@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Mode } from "@mowfield/sim";
 import { NAME_MAX } from "@mowfield/sim";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { usePrefs } from "@/lib/prefs";
 import { navigate } from "@/lib/router";
+import { partyMode, serverUp } from "@/lib/server";
 
 const MODES: { id: Mode; title: string; line: string }[] = [
   { id: "zen", title: "Zen", line: "Nobody can mow you. Just mow." },
@@ -14,10 +15,42 @@ const MODES: { id: Mode; title: string; line: string }[] = [
   { id: "stripes", title: "Stripes", line: "A lawn of your own to draw on." },
 ];
 
-export function StartPanel({ onMow, disabled }: { onMow: (name: string, mode: Mode) => void; disabled?: boolean }) {
+function useServerStatus() {
+  const [up, setUp] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void serverUp().then((u) => live && setUp(u));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return up;
+}
+
+export function StartPanel({
+  onMow,
+  busy,
+  party,
+  onClearParty,
+}: {
+  onMow: (name: string, mode: Mode) => void;
+  busy?: boolean;
+  party?: string | null;
+  onClearParty?: () => void;
+}) {
   const [prefs] = usePrefs();
   const [name, setName] = useState(prefs.name);
-  const [mode, setMode] = useState<Mode>(prefs.mode);
+  const [mode, setMode] = useState<Mode>(party ? partyMode(party) : prefs.mode);
+  const up = useServerStatus();
+  const joining = !!party && partyMode(party) === mode;
+  const status =
+    mode === "stripes"
+      ? "Stripes is your own lawn, in your browser."
+      : up === false
+        ? "Online fields are unavailable right now, so you’ll mow solo with bots."
+        : joining
+          ? "Joining a friend’s field."
+          : "Online with other mowers. Bots keep the field busy.";
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-3 sm:p-6">
       <form
@@ -57,11 +90,19 @@ export function StartPanel({ onMow, disabled }: { onMow: (name: string, mode: Mo
           </ToggleGroup>
           <p className="min-h-6 text-muted-foreground" aria-live="polite">{MODES.find((m) => m.id === mode)?.line}</p>
         </fieldset>
-        <Button type="submit" size="lg" disabled={disabled} className="display-caps h-14 rounded-xl text-3xl">
-          Mow
+        <Button type="submit" size="lg" disabled={busy} aria-busy={busy} className="display-caps h-14 rounded-xl text-3xl">
+          {busy ? "Finding a field…" : joining ? "Mow with friends" : "Mow"}
         </Button>
+        <p className="-mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground" aria-live="polite">
+          <span>{status}</span>
+          {joining && onClearParty && (
+            <button type="button" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-foreground" onClick={onClearParty}>
+              Join any field instead
+            </button>
+          )}
+        </p>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
-          <p>Playing solo with bots in your browser. Online fields aren’t open yet.</p>
+          <p>No accounts. We keep an anonymous play log (no IPs) to see what’s fun.</p>
           <nav className="-my-2 -mr-2 flex gap-1" aria-label="More">
             <a href="/gallery" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 underline underline-offset-4 hover:text-foreground" onClick={(e) => (e.preventDefault(), navigate("/gallery"))}>Gallery</a>
             <a href="/boards" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 underline underline-offset-4 hover:text-foreground" onClick={(e) => (e.preventDefault(), navigate("/boards"))}>Boards</a>

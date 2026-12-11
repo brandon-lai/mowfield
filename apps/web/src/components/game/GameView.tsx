@@ -2,10 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { cleanName, type Mode } from "@mowfield/sim";
 import { Game, type Hud as HudState } from "@/game/game";
-import { LocalTransport } from "@/game/transport";
+import { LocalTransport, SocketTransport } from "@/game/transport";
 import { webgl2Available } from "@/game/lawn";
 import { sound } from "@/game/audio";
 import { applyTheme, usePrefs, useReducedMotion } from "@/lib/prefs";
+import { matchField, partyFromUrl, partyLink, partyMode, socketUrl } from "@/lib/server";
+import { metrics } from "@/lib/metrics";
 import { StartPanel } from "./StartPanel";
 import { Hud } from "./Hud";
 import { TopBar } from "./TopBar";
@@ -17,6 +19,19 @@ const PAGE = { light: [0.953, 0.941, 0.894], dark: [0.059, 0.086, 0.059] } as co
 export const DEMO = { w: 28, h: 17, warm: 70 };
 /** Phones in portrait get a squarer demo lawn, so it fills the space above the start card. */
 const DEMO_PHONE = { w: 17, h: 19 };
+
+/** Resolves once the socket is open; rejects if it closes first or takes too long. */
+function opened(t: SocketTransport, ms: number) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => (t.close(), reject(new Error("timeout"))), ms);
+    t.onopen = () => (clearTimeout(timer), resolve());
+    t.onclose = (why) => (clearTimeout(timer), reject(new Error(why)));
+  });
+}
+
+function setUrlParty(field: string | null) {
+  history.replaceState(null, "", field ? `/?party=${field}` : "/");
+}
 
 function startDemo(g: Game) {
   const b = window.innerWidth < 640 && window.innerHeight > window.innerWidth ? DEMO_PHONE : DEMO;
@@ -35,6 +50,9 @@ export function GameView() {
   const [stick, setStick] = useState<{ bx: number; by: number; kx: number; ky: number } | null>(null);
   const [emotes, setEmotes] = useState<{ x: number; y: number } | null>(null);
   const [phase, setPhase] = useState<"start" | "play">("start");
+  const [party, setParty] = useState<string | null>(partyFromUrl);
+  const [field, setField] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
 
   useLayoutEffect(() => {
     if (!gl) return;
@@ -48,10 +66,25 @@ export function GameView() {
         emoteMenu: (open, x, y) => setEmotes(open ? { x: x ?? 0, y: y ?? 0 } : null),
         lockedBurst: () => toast("Throttle burst unlocks at Tier 4.", { id: "burst" }),
         fatal: (why) => {
-          toast.error(`The field stopped (${why}). Back to the start.`);
+          metrics.end();
+          if (g.online) toast.error("Lost the connection to the field. Back to the start.");
+          else toast.error(`The field stopped (${why}). Back to the start.`);
+          g.leave();
+          setField(null);
+          setUrlParty(null);
           setPhase("start");
           startDemo(g);
         },
+        notice: (n) => {
+          if (n !== "full") return;
+          toast("That field filled up just as you joined. Press Mow to try another.");
+          g.leave();
+          setField(null);
+          setUrlParty(null);
+          setPhase("start");
+          startDemo(g);
+        },
+        evolved: (t) => metrics.tier(t),
       },
       { reduced, dark: prefs.theme === "dark", page: [...PAGE[prefs.theme]] as [number, number, number] },
     );
@@ -86,29 +119,64 @@ export function GameView() {
     sound.applyVolumes();
   }, [prefs.theme, prefs.fx, prefs.music, prefs.muted, reduced]);
 
-  const mow = (rawName: string, mode: Mode) => {
+  const mow = async (rawName: string, mode: Mode) => {
     const g = game.current;
-    if (!g) return;
+    if (!g || connecting) return;
     sound.unlock();
     const name = cleanName(rawName, (Math.random() * 1e6) | 0);
     setPrefs({ name: rawName.trim(), mode });
-    const devSeed = import.meta.env.DEV ? (window as { __SEED?: number }).__SEED : undefined;
-    const seed = devSeed ?? (Math.random() * 2 ** 31) | 0;
-    const stripes = mode === "stripes";
-    g.connect(
-      new LocalTransport({ seed, mode, bounds: stripes ? { w: 72, h: 44 } : null, botMin: stripes ? 0 : 30 }),
-      "play",
-      name,
-      mode,
-    );
+    const solo = () => {
+      const devSeed = import.meta.env.DEV ? (window as { __SEED?: number }).__SEED : undefined;
+      const seed = devSeed ?? (Math.random() * 2 ** 31) | 0;
+      const stripes = mode === "stripes";
+      g.connect(new LocalTransport({ seed, mode, bounds: stripes ? { w: 72, h: 44 } : null, botMin: stripes ? 0 : 30 }), "play", name, mode);
+    };
+    let joined: string | null = null;
+    if (mode === "stripes") solo();
+    else {
+      setConnecting(true);
+      try {
+        const want = party && partyMode(party) === mode ? party : null;
+        const m = await matchField(mode, want);
+        if (m.partyFull) toast("Your friend’s field is full, so you’re on another one.");
+        const t = new SocketTransport(socketUrl(m.field));
+        await opened(t, 6000);
+        g.connect(t, "play", name, mode);
+        joined = m.field;
+      } catch {
+        toast("Online fields are unavailable right now, so you’re mowing solo with bots.", { id: "offline" });
+        solo();
+      } finally {
+        setConnecting(false);
+      }
+    }
+    metrics.start(mode);
+    setField(joined);
+    setParty(null);
+    setUrlParty(joined);
     setPhase("play");
     surface.current?.focus();
+  };
+
+  const copyParty = async () => {
+    if (!field) return;
+    const link = partyLink(field);
+    try {
+      await navigator.clipboard.writeText(link);
+      toast("Party link copied. Anyone who opens it joins this field.", { id: "party" });
+    } catch {
+      toast(`Party link: ${link}`, { id: "party", duration: 10000 });
+    }
+    metrics.share();
   };
 
   const leave = () => {
     const g = game.current;
     if (!g) return;
     g.leave();
+    metrics.end();
+    setField(null);
+    setUrlParty(null);
     setPhase("start");
     setEmotes(null);
     setStick(null);
@@ -141,10 +209,10 @@ export function GameView() {
         </div>
       )}
 
-      <TopBar phase={phase} onLeave={leave} />
+      <TopBar phase={phase} onLeave={leave} onCopyParty={field ? copyParty : undefined} />
 
       {phase === "start" ? (
-        gl && <StartPanel onMow={mow} />
+        gl && <StartPanel onMow={mow} busy={connecting} party={party} onClearParty={() => (setParty(null), setUrlParty(null))} />
       ) : (
         hud && hud.phase === "play" && (
           <Hud

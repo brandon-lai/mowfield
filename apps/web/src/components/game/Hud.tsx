@@ -15,7 +15,10 @@ function Leaderboard({ hud }: { hud: HudState }) {
   const meShown = rows.some((r) => r.me);
   return (
     <section aria-label="Leaderboard" className="card-float hidden w-60 p-3 md:block">
-      <h2 className="display-caps mb-1.5 text-lg">Leaderboard</h2>
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <h2 className="display-caps text-lg">Leaderboard</h2>
+        <span className="text-xs text-muted-foreground">{hud.online ? "Online" : "Solo"}</span>
+      </div>
       <ol className="grid gap-0.5 text-sm">
         {rows.map((r, i) => (
           <li key={r.id} className={cn("flex items-center gap-2 rounded-md px-1.5 py-0.5", r.me && "bg-muted font-bold")}>

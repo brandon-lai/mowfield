@@ -57,6 +57,10 @@ export interface GameHooks {
   emoteMenu: (open: boolean, x?: number, y?: number) => void;
   lockedBurst: () => void;
   fatal: (why: string) => void;
+  /** A server notice such as "full" (the field had no room when I joined). */
+  notice?: (n: string) => void;
+  /** I evolved to a new tier during play. */
+  evolved?: (tier: number) => void;
 }
 
 export interface Prefs {
@@ -224,6 +228,11 @@ export class Game {
     let welcomed = false;
     t.onmessage = (b) => {
       this.mirror.onMessage(b);
+      if (this.mirror.notice) {
+        const n = this.mirror.notice;
+        this.mirror.notice = null;
+        this.hooks.notice?.(n);
+      }
       if (!welcomed && this.mirror.welcomed) {
         welcomed = true;
         this.lawn?.reset(this.mirror.seed, this.mirror.tiles);
@@ -240,6 +249,10 @@ export class Game {
     this.transport?.send(encodeLeave());
     this.transport?.close();
     this.transport = null;
+  }
+
+  get online() {
+    return this.transport?.kind === "online";
   }
 
   get local() {
@@ -445,6 +458,7 @@ export class Game {
           if (s) this.actors.puff(s.x, s.y, Math.max(bodyWidth(s.mass), deckWidth(e.tier)) * 1.2, 16, 0xf3efe0, this.prefs.reduced);
           if (mine && this.phase === "play") {
             sound.chime();
+            this.hooks.evolved?.(e.tier);
             this.evolvedTo = e.tier;
             this.evolvedAt = performance.now();
           }

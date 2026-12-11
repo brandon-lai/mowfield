@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LogOut, Images, Trophy, Gamepad2, SlidersHorizontal } from "lucide-react";
+import { LogOut, Images, Trophy, Gamepad2, SlidersHorizontal, Link2 } from "lucide-react";
 import { MenuIcon, MoonIcon, SoundOffIcon, SoundOnIcon, SunIcon } from "./HandIcons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -23,7 +23,7 @@ function RoundButton({ label, onClick, children }: { label: string; onClick?: ()
   );
 }
 
-export function TopBar({ phase, onLeave }: { phase: "start" | "play"; onLeave: () => void }) {
+export function TopBar({ phase, onLeave, onCopyParty }: { phase: "start" | "play"; onLeave: () => void; onCopyParty?: () => void }) {
   const [prefs, setPrefs] = usePrefs();
   const [soundOpen, setSoundOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -63,6 +63,11 @@ export function TopBar({ phase, onLeave }: { phase: "start" | "play"; onLeave: (
               {phase === "play" && (
                 <>
                   <DropdownMenuSeparator />
+                  {onCopyParty && (
+                    <DropdownMenuItem onClick={onCopyParty}>
+                      <Link2 /> Copy party link
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onClick={onLeave}>
                     <LogOut /> Leave the field
                   </DropdownMenuItem>
