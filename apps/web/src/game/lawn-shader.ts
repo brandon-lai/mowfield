@@ -579,27 +579,43 @@ vec4 featureLayer(vec2 p, int k, float lw, float c, out float turfMul) {
     post = mix(post * 1.35, post, smoothstep(0.6, 1.0, topY)); // sunlit cap
     post = mix(vec3(0.22, 0.15, 0.09), post, smoothstep(0.0, -max(lw, 0.06 * sv), dp));
     col = mix(rail, post, ap);
-  } else if (kind == 15) { // mesa: flat top, banded cliff on the near side, long shadow
-    float H = 2.6 * sv;
-    float d0 = featDist(ft, p, 1.0);
-    float ds = featDist(ft, p + LIGHT * 2.6 * sv, 1.0);
-    turfMul *= 1.0 - 0.42 * smoothstep(0.6 * sv, -0.6 * sv, ds);
-    turfMul *= 1.0 - 0.18 * smoothstep(0.8 * sv, 0.0, d0);
-    if (d0 > lw) return outc;
-    a = smoothstep(lw, -lw, d0);
-    float dT = featDist(ft, p + vec2(0.0, H), 1.0);
-    float n = fbm(p / (s * 2.2));
-    if (max(d0, dT) < 0.0) {
-      col = mix(vec3(0.66, 0.40, 0.27), vec3(0.78, 0.53, 0.36), n);
-      col *= 1.0 + 0.12 * smoothstep(-0.5 * sv, 0.0, max(d0, dT));
-      float shrub = smoothstep(0.74, 0.8, vnoise(p / (s * 0.35)));
-      col = mix(col, vec3(0.36, 0.40, 0.22), shrub * 0.8);
+  } else if (kind == 15) { // mesa: eroded flat top, banded cliff on the near side, scree, long shadow
+    float H = 3.4 * sv;
+    vec2 pT = p + vec2(0.0, H);
+    vec2 pS = p + LIGHT * 6.0 * sv;
+    // One erosion field, read at the base, the top and the shadow, so all three share an outline.
+    float e0 = (fbm(p / (2.2 * sv)) - 0.5) * 2.6 * sv + (vnoise(p / (0.6 * sv)) - 0.5) * 0.7 * sv;
+    float eT = (fbm(pT / (2.2 * sv)) - 0.5) * 2.6 * sv + (vnoise(pT / (0.6 * sv)) - 0.5) * 0.7 * sv;
+    float eS = (fbm(pS / (2.2 * sv)) - 0.5) * 2.6 * sv;
+    float d0 = featDist(ft, p, 1.0) + e0;
+    float dT = featDist(ft, pT, 1.0) + eT;
+    float ds = featDist(ft, pS, 1.0) + eS;
+    turfMul *= 1.0 - 0.4 * smoothstep(1.2 * sv, -1.0 * sv, ds);
+    turfMul *= 1.0 - 0.16 * smoothstep(1.4 * sv, 0.0, d0);
+    // scree: loose rock fallen from the cliff, thinning out from its foot
+    float scree = smoothstep(1.6 * sv, 0.0, d0) * smoothstep(0.62, 0.78, vnoise(p / (0.22 * sv)));
+    if (d0 > lw) {
+      if (scree <= 0.0) return outc;
+      a = scree * 0.9;
+      col = mix(vec3(0.55, 0.33, 0.22), vec3(0.70, 0.47, 0.32), vnoise(p / (0.1 * sv)));
     } else {
-      float hf = clamp(dT / H, 0.0, 1.0);
-      float band = sin(hf * 19.0 + n * 5.0) * 0.5 + 0.5;
-      col = mix(vec3(0.48, 0.25, 0.17), vec3(0.64, 0.37, 0.24), band);
-      col *= mix(1.0, 0.7, hf);
-      col *= 0.9 + 0.12 * vnoise(vec2(p.x / (s * 0.35), hf * 2.0));
+      a = smoothstep(lw, -lw, d0);
+      float n = fbm(p / (s * 2.2));
+      float top = max(d0, dT);
+      if (top < 0.0) {
+        col = mix(vec3(0.66, 0.40, 0.27), vec3(0.79, 0.54, 0.37), n);
+        col *= 1.0 + 0.16 * smoothstep(-0.6 * sv, 0.0, top); // sunlit rim
+        float shrub = smoothstep(0.78, 0.86, vnoise(p / (0.45 * sv)));
+        col = mix(col, vec3(0.42, 0.42, 0.24), shrub * 0.7);
+      } else {
+        float hf = clamp(dT / H, 0.0, 1.0);
+        float gully = vnoise(vec2(p.x / (0.35 * sv), hf * 1.5));
+        float band = sin(hf * 17.0 + n * 4.0 + gully * 1.6) * 0.5 + 0.5;
+        col = mix(vec3(0.47, 0.24, 0.16), vec3(0.66, 0.39, 0.25), band);
+        col *= mix(1.0, 0.62, hf);
+        col *= 0.82 + 0.26 * gully;
+        col = mix(vec3(0.20, 0.12, 0.08), col, smoothstep(0.0, 0.08 * H, dT)); // the lip's shadow line
+      }
     }
   } else {
     return outc;
