@@ -1,3 +1,4 @@
+import { loadStars, saveStars } from "@/lib/stars";
 import {
   ClientMirror,
   MODE_IDS,
@@ -226,8 +227,13 @@ export class Game {
     this.pred.init = false;
     this.broken.clear();
     let welcomed = false;
+    if (!token && phase === "play") token = loadStars(t.kind);
     t.onmessage = (b) => {
       this.mirror.onMessage(b);
+      if (this.mirror.token) {
+        saveStars(t.kind, this.mirror.token);
+        this.mirror.token = null;
+      }
       if (this.mirror.notice) {
         const n = this.mirror.notice;
         this.mirror.notice = null;

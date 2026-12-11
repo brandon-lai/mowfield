@@ -1,3 +1,4 @@
+import { starTokens, type StarTokens } from "./stars";
 import { DurableObject } from "cloudflare:workers";
 import { hashString } from "./seed";
 import type { Env } from "./env";
@@ -32,6 +33,7 @@ export class FieldDO extends DurableObject<Env> {
   private beat: ReturnType<typeof setInterval> | null = null;
   private flushT: ReturnType<typeof setTimeout> | null = null;
   private blobs = 0;
+  private stars: StarTokens | null = null;
 
   private ensure(id: string) {
     if (this.room) return this.room;
@@ -40,6 +42,7 @@ export class FieldDO extends DurableObject<Env> {
     this.room = new Room(hashString(id), mode, {
       onPlayers: () => this.report(),
       onRecord: (cid, name, tier, reseed) => this.record(cid, name, tier, reseed),
+      stars: this.stars ?? undefined,
     });
     return this.room;
   }
@@ -50,6 +53,7 @@ export class FieldDO extends DurableObject<Env> {
     if (url.pathname === "/health") return json(this.room ? { id: this.id, blobs: this.blobs, ...this.room.health() } : { id, asleep: true });
     if (!FIELD_RE.test(id)) return json({ error: "field" }, 400);
     if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") return json({ error: "expected a websocket" }, 426);
+    this.stars ??= await starTokens(this.env.STAR_SECRET);
     const room = this.ensure(id);
     const p = url.searchParams.get("p") ?? "";
 

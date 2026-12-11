@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeJoin, encodeInput, C2S, W } from "@mowfield/sim";
 import { Room } from "../src/room";
+import { starTokens } from "../src/stars";
 
 afterEach(() => vi.useRealTimers());
 
@@ -25,6 +26,26 @@ describe("room", () => {
     expect(r.host.field.tick).toBeGreaterThanOrEqual(t1 + 30 * 60 - 1); // the clock jumped a minute
     expect(r.running).toBe(true);
     r.disconnect(2);
+  });
+
+  it("Re-Seed stars come only from tokens the server signed", async () => {
+    const stars = await starTokens("test-secret");
+    const other = await starTokens("someone-else");
+    const r = new Room(42, "classic", { stars });
+    const join = (cid: number, token: string) => {
+      r.connect(cid, () => undefined);
+      r.message(cid, encodeJoin(`P${cid}`, 0, 1.6, token));
+      return r.host.field.mowers.get(r.host.sessions.get(cid)!.mowerId)!.stars;
+    };
+    expect(join(1, stars.sign(3)!)).toBe(3);
+    expect(join(2, "9.00000000000000000000000000000000")).toBe(0);
+    expect(join(3, other.sign(3)!)).toBe(0);
+    expect(join(4, "solo.9")).toBe(0);
+    for (const c of [1, 2, 3, 4]) r.disconnect(c);
+    // Without a secret nothing is minted and nothing verifies.
+    const none = await starTokens(undefined);
+    expect(none.sign(2)).toBeNull();
+    expect(none.verify(stars.sign(2)!)).toBe(0);
   });
 
   it("a field asleep past every regrowth starts fresh", () => {

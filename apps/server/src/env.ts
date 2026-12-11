@@ -8,4 +8,6 @@ export interface Env {
   ADMIN_SECRET?: string;
   /** Mixed with the day and the address so rate-limit keys rotate daily and no raw IP is kept. */
   SALT_SECRET?: string;
+  /** Signs Re-Seed star tokens. Without it, online stars are always 0. */
+  STAR_SECRET?: string;
 }

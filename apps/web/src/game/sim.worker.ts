@@ -87,6 +87,9 @@ scope.onmessage = (e: MessageEvent<Msg>) => {
       bounds: m.bounds ?? null,
       botMin: m.botMin,
       maxBotTier: m.maxBotTier,
+      // Solo stars never leave this browser, so the token is the plain count.
+      verifyToken: (tok) => (/^solo\.\d{1,2}$/.test(tok) ? Number(tok.slice(5)) : 0),
+      signToken: (stars) => `solo.${Math.min(99, stars)}`,
       send: (_cid, data) => {
         const copy = data.slice().buffer;
         scope.postMessage(copy, [copy]);

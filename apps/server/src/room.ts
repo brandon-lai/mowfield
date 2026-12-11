@@ -15,6 +15,8 @@ export interface RoomHooks {
   /** A real player's mower reached a new best tier this session, or Re-Seeded. */
   onRecord?: (cid: number, name: string, tier: number, reseed: boolean) => void;
   onPlayers?: (n: number) => void;
+  /** Mints and checks Re-Seed star tokens (stars.ts). Without it, stars are 0 online. */
+  stars?: { sign(stars: number): string | null; verify(token: string): number };
 }
 
 export class Room {
@@ -44,6 +46,8 @@ export class Room {
       mode: this.mode,
       send: (cid, b) => this.sends.get(cid)?.(b),
       onEvent: (e) => this.event(e),
+      verifyToken: this.hooks.stars?.verify,
+      signToken: this.hooks.stars?.sign,
     });
   }
 
