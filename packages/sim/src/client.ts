@@ -85,6 +85,8 @@ export class ClientMirror {
   welcomed = false;
   notice: string | null = null;
   token: string | null = null;
+  /** Key to take this mower back if the socket drops (see encodeJoin). */
+  resume: Uint8Array | null = null;
   rtt = 0;
   /** Wall-clock ms when the last snapshot arrived, and the server time it carried. */
   lastSnapAt = 0;
@@ -199,6 +201,9 @@ export class ClientMirror {
           break;
         case S2C.Token:
           this.token = r.str();
+          break;
+        case S2C.Resume:
+          this.resume = r.bytes(8).slice();
           break;
         default:
           return;

@@ -25,6 +25,9 @@ interface Stat {
   rtt: number[];
   closed: string[];
   rejoins: number;
+  resumed: number;
+  key: Uint8Array | null;
+  mowerId: number;
   joinedAt: number;
 }
 
@@ -48,6 +51,8 @@ async function session(i: number, stat: Stat, end: number) {
   const ws = new WebSocket(`${wsBase}/ws?field=${field}&p=${anon}`);
   ws.binaryType = "arraybuffer";
   const M = new ClientMirror();
+  const was = stat.mowerId;
+  let welcomed = false;
   let last = 0;
   let angle = Math.random() * Math.PI * 2;
   let sentA = -99;
@@ -60,6 +65,15 @@ async function session(i: number, stat: Stat, end: number) {
     stat.bytes += b.byteLength;
     const before = M.snapshots;
     M.onMessage(b);
+    if (M.resume) {
+      stat.key = M.resume;
+      M.resume = null;
+    }
+    if (M.welcomed && !welcomed) {
+      welcomed = true;
+      if (was >= 0 && M.myId === was) stat.resumed++;
+      stat.mowerId = M.myId;
+    }
     if (M.snapshots > before) {
       if (last) stat.gaps.push(now - last);
       last = now;
@@ -86,7 +100,7 @@ async function session(i: number, stat: Stat, end: number) {
     if (!ending) stat.closed.push(`${Math.round(performance.now() / 1000)}s ${e.reason || e.code}`);
     dropped();
   };
-  ws.send(encodeJoin(`Load ${i}`, 0, 1.6, ""));
+  ws.send(encodeJoin(`Load ${i}`, 0, 1.6, "", 0, stat.key));
   if (stat.joinedAt) stat.rejoins++;
   else stat.joinedAt = performance.now();
   const iv = setInterval(() => {
@@ -122,7 +136,7 @@ async function main() {
     field = ((await r.json()) as { field: string }).field;
   } else await fetch(`${base}/api/match?mode=classic&field=${field}`);
   console.error(`field ${field}: ${N} clients for ${SECS}s`);
-  const stats: Stat[] = Array.from({ length: N }, () => ({ gaps: [], bytes: 0, turns: [], rtt: [], closed: [], rejoins: 0, joinedAt: 0 }));
+  const stats: Stat[] = Array.from({ length: N }, () => ({ gaps: [], bytes: 0, turns: [], rtt: [], closed: [], rejoins: 0, resumed: 0, key: null, mowerId: -1, joinedAt: 0 }));
   const healths: unknown[] = [];
   const hv = setInterval(async () => {
     try {
@@ -149,6 +163,7 @@ async function main() {
         seconds: Math.round(secs),
         closedEarly: stats.flatMap((s) => s.closed),
         rejoins: stats.reduce((n, s) => n + s.rejoins, 0),
+        resumed: stats.reduce((n, s) => n + s.resumed, 0),
         snapshotGapMs: { p50: q(gaps, 0.5), p95: q(gaps, 0.95), p99: q(gaps, 0.99), max: q(gaps, 1), n: gaps.length },
         bytesPerSecPerClient: { p50: q(bps, 0.5), max: q(bps, 1) },
         rttMs: { p50: q(rtt, 0.5), p95: q(rtt, 0.95), max: q(rtt, 1) },

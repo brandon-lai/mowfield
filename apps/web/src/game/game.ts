@@ -124,7 +124,8 @@ export class Game {
   private pred: { x: number; y: number; h: number; w: number; tier: number; init: boolean } = { x: 0, y: 0, h: 0, w: 0, tier: 1, init: false };
   private broken = new Map<number, number>();
   private hudAt = 0;
-  private pingAt = 0;
+  /** Online keep-alive. A timer, not the frame loop, so a background tab (no frames) still pings. */
+  private pinger: ReturnType<typeof setInterval> | null = null;
   private mowedBy: string | null = null;
   private mowedAt = -10;
   private evolvedTo: number | null = null;
@@ -217,8 +218,9 @@ export class Game {
   }
 
   /** Point the game at a transport and join with the given name and mode. */
-  connect(t: Transport, phase: "start" | "play", name: string, mode: Mode, token = "", near = 0) {
+  connect(t: Transport, phase: "start" | "play", name: string, mode: Mode, token = "", near = 0, resume: Uint8Array | null = null) {
     this.transport?.close();
+    this.resumeKey = null;
     this.transport = t;
     this.phase = phase;
     this.mirror = new ClientMirror();
@@ -230,6 +232,10 @@ export class Game {
     if (!token && phase === "play") token = loadStars(t.kind);
     t.onmessage = (b) => {
       this.mirror.onMessage(b);
+      if (this.mirror.resume) {
+        this.resumeKey = this.mirror.resume;
+        this.mirror.resume = null;
+      }
       if (this.mirror.token) {
         saveStars(t.kind, this.mirror.token);
         this.mirror.token = null;
@@ -246,12 +252,27 @@ export class Game {
         this.cam.v = 0;
       }
     };
-    t.onclose = (why) => this.hooks.fatal(why);
-    t.send(encodeJoin(name, MODE_IDS.indexOf(mode), this.aspect, token, near));
+    t.onclose = (why) => {
+      this.stopPing();
+      this.hooks.fatal(why);
+    };
+    this.stopPing();
+    if (t.kind === "online") this.pinger = setInterval(() => t.send(encodePing(performance.now())), 2000);
+    t.send(encodeJoin(name, MODE_IDS.indexOf(mode), this.aspect, token, near, t.kind === "online" ? resume : null));
     this.input.enabled = phase === "play";
   }
 
+  /** The server's key for taking this mower back after a dropped socket. */
+  resumeKey: Uint8Array | null = null;
+
+  private stopPing() {
+    if (this.pinger) clearInterval(this.pinger);
+    this.pinger = null;
+  }
+
   leave() {
+    this.stopPing();
+    this.resumeKey = null;
     this.transport?.send(encodeLeave());
     this.transport?.close();
     this.transport = null;
@@ -440,10 +461,6 @@ export class Game {
     } else sound.engine(1, 0, false);
     sound.pump();
 
-    if (this.transport?.kind === "online" && now - this.pingAt > 2000) {
-      this.pingAt = now;
-      this.transport.send(encodePing(performance.now()));
-    }
     if (now - this.hudAt > 100) {
       this.hudAt = now;
       this.pushHud(me);
@@ -533,6 +550,7 @@ export class Game {
   }
 
   dispose() {
+    this.stopPing();
     cancelAnimationFrame(this.raf);
     document.removeEventListener("visibilitychange", this.onVis);
     this.input.dispose();

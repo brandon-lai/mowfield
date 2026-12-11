@@ -3,7 +3,7 @@
 // client sends can set mass, position, tier or score (see Host.onMessage).
 
 export const C2S = { Join: 1, Input: 2, Ping: 3, Leave: 4 } as const;
-export const S2C = { Welcome: 10, Snapshot: 11, Chunk: 12, Info: 13, Board: 14, Drop: 15, Pong: 16, Notice: 17, Token: 18 } as const;
+export const S2C = { Welcome: 10, Snapshot: 11, Chunk: 12, Info: 13, Board: 14, Drop: 15, Pong: 16, Notice: 17, Token: 18, Resume: 19 } as const;
 
 export const BTN_BURST = 1;
 export const BTN_EJECT = 2;
@@ -207,8 +207,11 @@ export function encodeInput(angle: number, throttle: number, buttons: number, em
 }
 
 /** `near`: the mower id of the friend whose party link this is, to spawn beside them (0 = anywhere). */
-export function encodeJoin(name: string, mode: number, aspect: number, token: string, near = 0) {
-  return new W(64).u8w(C2S.Join).u8w(mode).u16(Math.round(aspect * 1000)).str(name).str(token).u16(near).done();
+/** `resume` is the 8-byte key the server sent this client on its last join, to take its mower back after a drop. */
+export function encodeJoin(name: string, mode: number, aspect: number, token: string, near = 0, resume: Uint8Array | null = null) {
+  const w = new W(72).u8w(C2S.Join).u8w(mode).u16(Math.round(aspect * 1000)).str(name).str(token).u16(near);
+  if (resume && resume.length === 8) w.bytes(resume);
+  return w.done();
 }
 
 export function encodePing(t: number) {

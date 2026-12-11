@@ -88,18 +88,20 @@ export function GameView() {
             on.tries++;
             g.input.enabled = false;
             toast("Connection dropped. Rejoining your field…", { id: "rejoin" });
+            const resume = g.resumeKey;
+            const was = g.mirror.myId;
             setTimeout(() => {
               if (onlineRef.current !== on || game.current !== g) return;
               const t = new SocketTransport(socketUrl(on.field));
               opened(t, 6000).then(
                 () => {
                   if (onlineRef.current !== on || game.current !== g) return t.close();
-                  g.connect(t, "play", on.name, on.mode);
+                  g.connect(t, "play", on.name, on.mode, "", 0, resume);
                   void waitForId(g).then((id) => {
                     if (game.current !== g || !g.online) return;
                     on.tries = 0;
                     setUrlParty(on.field, id);
-                    toast("Back on your field. The dropped connection restarts you at Tier 1.", { id: "rejoin" });
+                    toast(id === was ? "Back on your field, right where you were." : "Back on your field. The server had let your mower go, so you restart at Tier 1.", { id: "rejoin" });
                   });
                 },
                 () => g.hooks.fatal("closed"),

@@ -20,6 +20,8 @@ export interface Session {
   inputWindowStart: number;
   inputCount: number;
   joinedAt: number;
+  /** Secret 8-byte key, sent only to this client, that lets it take this mower back after a drop. */
+  key: string;
 }
 
 export interface HostCounters {
@@ -43,6 +45,8 @@ export interface HostOptions {
   /** Sign a Re-Seed star token for a client. */
   signToken?: (stars: number) => string | null;
   onEvent?: (e: FieldEvent, f: Field) => void;
+  /** A rejoining client took its mower back from `oldCid`; the transport should close that one. */
+  onTakeover?: (oldCid: number, cid: number) => void;
 }
 
 const MARGIN = 1.2;
@@ -139,10 +143,6 @@ export class Host {
 
   private join(cid: number, b: Uint8Array) {
     if (this.sessions.has(cid)) return this.reject();
-    if (this.sessions.size >= T.MAX_PLAYERS) {
-      this.sendTo(cid, new W(32).u8w(S2C.Notice).str("full").done());
-      return this.reject();
-    }
     const r = new R(b);
     r.u8r();
     const mode = r.u8r();
@@ -150,17 +150,40 @@ export class Host {
     const rawName = r.str();
     const token = r.left > 0 ? r.str() : "";
     const nearId = r.left >= 2 ? r.u16() : 0;
+    const resume = r.left >= 8 ? hex(r.bytes(8)) : "";
     if (MODE_IDS[mode] !== this.field.mode) return this.reject();
+    const old = resume ? [...this.sessions.values()].find((x) => x.key === resume) : undefined;
+    if (old && old.cid !== cid && this.field.mowers.has(old.mowerId)) {
+      // Take the mower back: the old socket died without a close, so its session is still here.
+      this.sessions.delete(old.cid);
+      const s: Session = { ...old, cid, aspect, known: new Set(), chunks: new Set(), lastInputAt: this.field.now };
+      this.sessions.set(cid, s);
+      this.counters.applied++;
+      this.o.onTakeover?.(old.cid, cid);
+      this.welcome(s, mode);
+      return;
+    }
+    if (this.sessions.size >= T.MAX_PLAYERS) {
+      this.sendTo(cid, new W(32).u8w(S2C.Notice).str("full").done());
+      return this.reject();
+    }
     const stars = token && this.o.verifyToken ? this.o.verifyToken(token) : 0;
     const m = this.field.spawn(cleanName(rawName, cid + this.field.tick), { stars }, nearId);
-    const s: Session = { cid, mowerId: m.id, aspect, known: new Set(), chunks: new Set(), lastInputAt: this.field.now, inputWindowStart: 0, inputCount: 0, joinedAt: this.field.now };
+    const key = new Uint8Array(8);
+    crypto.getRandomValues(key);
+    const s: Session = { cid, mowerId: m.id, aspect, known: new Set(), chunks: new Set(), lastInputAt: this.field.now, inputWindowStart: 0, inputCount: 0, joinedAt: this.field.now, key: hex(key) };
     this.sessions.set(cid, s);
     this.counters.applied++;
     this.bots.balance(this.sessions.size, this.botMin, this.maxBotTier);
-    const w = new W(32).u8w(S2C.Welcome).u16(m.id).u32(this.field.seed).u8w(mode).u32(this.field.tick).f32(T.TICK_HZ);
+    this.welcome(s, mode);
+  }
+
+  private welcome(s: Session, mode: number) {
+    const w = new W(32).u8w(S2C.Welcome).u16(s.mowerId).u32(this.field.seed).u8w(mode).u32(this.field.tick).f32(T.TICK_HZ);
     const bd = this.field.bounds;
     w.u16(bd ? bd.w : 0).u16(bd ? bd.h : 0);
-    this.sendTo(cid, w.done());
+    this.sendTo(s.cid, w.done());
+    this.sendTo(s.cid, new W(16).u8w(S2C.Resume).bytes(unhex(s.key)).done());
     this.snapshotFor(s, true);
   }
 
@@ -428,4 +451,16 @@ export class Host {
       snapshots: this.counters.snapshots,
     };
   }
+}
+
+function hex(b: Uint8Array) {
+  let s = "";
+  for (const x of b) s += x.toString(16).padStart(2, "0");
+  return s;
+}
+
+function unhex(s: string) {
+  const b = new Uint8Array(s.length / 2);
+  for (let i = 0; i < b.length; i++) b[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16);
+  return b;
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { encodeJoin, encodeInput, C2S, W } from "@mowfield/sim";
-import { Room } from "../src/room";
+import { encodeJoin, encodeInput, encodePing, C2S, S2C, W } from "@mowfield/sim";
+import { IDLE_MS, Room } from "../src/room";
 import { starTokens } from "../src/stars";
 
 afterEach(() => vi.useRealTimers());
@@ -46,6 +46,59 @@ describe("room", () => {
     const none = await starTokens(undefined);
     expect(none.sign(2)).toBeNull();
     expect(none.verify(stars.sign(2)!)).toBe(0);
+  });
+
+  it("closes a session that has gone silent, so a dead socket can't hold a ghost mower", () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const r = new Room(42, "classic");
+    const closed: number[] = [];
+    r.connect(1, () => undefined, () => closed.push(1));
+    r.connect(2, () => undefined, () => closed.push(2));
+    r.message(1, encodeJoin("Live", 0, 1.6, ""));
+    r.message(2, encodeJoin("Ghost", 0, 1.6, ""));
+    expect(r.players).toBe(2);
+    for (let t = 0; t < IDLE_MS + 5000; t += 2000) {
+      r.message(1, encodePing(t));
+      vi.advanceTimersByTime(2000);
+    }
+    expect(closed).toEqual([2]);
+    expect(r.players).toBe(1);
+    expect(r.health().connections).toBe(1);
+    expect(r.reaped).toBe(1);
+    // Once the last one goes quiet too, the field stops ticking.
+    vi.advanceTimersByTime(IDLE_MS + 2000);
+    expect(closed).toEqual([2, 1]);
+    expect(r.running).toBe(false);
+  });
+
+  it("a rejoin with the resume key takes the same mower back and closes the dead socket", () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const r = new Room(42, "classic");
+    const got: Uint8Array[] = [];
+    const closed: number[] = [];
+    r.connect(1, (b) => got.push(b), () => closed.push(1));
+    r.message(1, encodeJoin("Pat", 0, 1.6, ""));
+    const key = got.find((b) => b[0] === S2C.Resume)!.slice(1, 9);
+    const id = r.host.sessions.get(1)!.mowerId;
+    r.host.field.mowers.get(id)!.mass = 500;
+    vi.advanceTimersByTime(1000);
+    const seen: Uint8Array[] = [];
+    r.connect(2, (b) => seen.push(b));
+    r.message(2, encodeJoin("Pat", 0, 1.6, "", 0, key));
+    expect(closed).toEqual([1]);
+    expect(r.players).toBe(1);
+    expect(r.health().connections).toBe(1);
+    expect(r.host.sessions.get(2)!.mowerId).toBe(id);
+    expect(r.host.field.mowers.get(id)!.mass).toBeGreaterThan(400);
+    const welcome = seen.find((b) => b[0] === S2C.Welcome)!;
+    expect(welcome[1] | (welcome[2] << 8)).toBe(id);
+    // A wrong key is just a new player.
+    r.connect(3, () => undefined);
+    r.message(3, encodeJoin("Eve", 0, 1.6, "", 0, new Uint8Array(8)));
+    expect(r.host.sessions.get(3)!.mowerId).not.toBe(id);
+    expect(r.host.sessions.get(2)!.mowerId).toBe(id);
+    r.disconnect(2);
+    r.disconnect(3);
   });
 
   it("a field asleep past every regrowth starts fresh", () => {

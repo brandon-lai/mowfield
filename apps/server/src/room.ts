@@ -10,6 +10,12 @@ const DT = 1000 / T.TICK_HZ;
 /** After this long asleep, every blade has regrown: start a fresh field. */
 const FRESH_AFTER_S = 300;
 const MAX_MSG = 256;
+/**
+ * A session we haven't heard from in this long is closed. Clients ping every 2 s; a socket
+ * whose close never reached us (a dropped edge connection) would otherwise stay a ghost
+ * mower and keep the field awake. Longer than a background tab's worst timer throttling (60 s).
+ */
+export const IDLE_MS = 75_000;
 
 export interface RoomHooks {
   /** A real player's mower reached a new best tier this session, or Re-Seeded. */
@@ -22,6 +28,11 @@ export interface RoomHooks {
 export class Room {
   host: Host;
   private sends = new Map<number, (b: Uint8Array) => void>();
+  private closers = new Map<number, () => void>();
+  private heard = new Map<number, number>();
+  private reapAt = 0;
+  reaped = 0;
+  resumed = 0;
   private best = new Map<number, number>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private next = 0;
@@ -48,6 +59,18 @@ export class Room {
       onEvent: (e) => this.event(e),
       verifyToken: this.hooks.stars?.verify,
       signToken: this.hooks.stars?.sign,
+      onTakeover: (old, cid) => {
+        // The old socket died silently; close it now that its mower has a new connection.
+        this.resumed++;
+        const best = this.best.get(old);
+        if (best) this.best.set(cid, best);
+        const close = this.closers.get(old);
+        this.sends.delete(old);
+        this.closers.delete(old);
+        this.heard.delete(old);
+        this.best.delete(old);
+        close?.();
+      },
     });
   }
 
@@ -73,12 +96,16 @@ export class Room {
     return this.host.players;
   }
 
-  connect(cid: number, send: (b: Uint8Array) => void) {
+  /** `close` ends the transport; without one, a reaped session is just disconnected. */
+  connect(cid: number, send: (b: Uint8Array) => void, close?: () => void) {
     this.sends.set(cid, send);
+    if (close) this.closers.set(cid, close);
+    this.heard.set(cid, Date.now());
     this.start();
   }
 
   message(cid: number, data: ArrayBuffer | Uint8Array) {
+    this.heard.set(cid, Date.now());
     if (data.byteLength > MAX_MSG) {
       this.oversize++;
       this.host.counters.packetsReceived++;
@@ -92,6 +119,8 @@ export class Room {
 
   disconnect(cid: number) {
     this.sends.delete(cid);
+    this.closers.delete(cid);
+    this.heard.delete(cid);
     this.best.delete(cid);
     const before = this.host.players;
     this.host.leave(cid);
@@ -141,6 +170,17 @@ export class Room {
       this.next += DT;
       n++;
     }
+    if (now >= this.reapAt) {
+      this.reapAt = now + 1000;
+      for (const [cid, t] of this.heard) {
+        if (now - t < IDLE_MS) continue;
+        this.reaped++;
+        const close = this.closers.get(cid);
+        this.disconnect(cid);
+        close?.();
+      }
+      if (!this.running) return;
+    }
     if (now - this.next > 250) {
       this.next = now;
       this.stalls++;
@@ -159,6 +199,8 @@ export class Room {
       loopGapMsP99: q(0.99),
       stalls: this.stalls,
       oversize: this.oversize,
+      reaped: this.reaped,
+      resumed: this.resumed,
       wakes: this.wakes,
     };
   }

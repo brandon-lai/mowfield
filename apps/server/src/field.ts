@@ -65,13 +65,26 @@ export class FieldDO extends DurableObject<Env> {
     const cid = this.nextCid++;
     if (this.nextCid > 0x7fffffff) this.nextCid = 1;
     this.anon.set(cid, ANON_RE.test(p) ? p : randomId(16));
-    room.connect(cid, (b) => {
-      try {
-        server.send(b);
-      } catch {
-        /* closing */
-      }
-    });
+    room.connect(
+      cid,
+      (b) => {
+        try {
+          server.send(b);
+        } catch {
+          /* closing */
+        }
+      },
+      () => {
+        // Reaped by the room for silence: it has already left, so only tidy up here.
+        this.anon.delete(cid);
+        try {
+          server.close(4000, "idle");
+        } catch {
+          /* already gone */
+        }
+        if (!room.running) this.sleep();
+      },
+    );
     server.addEventListener("message", (ev: MessageEvent) => {
       const d = ev.data as unknown;
       if (d instanceof ArrayBuffer) room.message(cid, d);
