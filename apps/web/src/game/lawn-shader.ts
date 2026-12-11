@@ -34,6 +34,7 @@ uniform float uRegrow;   // regrow time multiplier (shader only)
 uniform float uTiltC;    // cos(camera pitch): depth foreshortening at the centre
 uniform float uTiltB;    // keystone per drawing-buffer px (view.ts: K * c / half height)
 uniform float uOrbit;    // 0..1: the camera is out in Orbit, where the ground curves away
+uniform int uLayer;      // Re-Seed layer: 0 backyard, 1 golf course, 2 palace garden, 3 moss garden, 4 prairie
 
 out vec4 outColor;
 
@@ -235,6 +236,23 @@ void grassPal(int c, out vec3 lo, out vec3 mid, out vec3 hi, out float len) {
   } else if (c == 6) { // moon moss: silver-lilac
     lo = vec3(0.26, 0.27, 0.35); mid = vec3(0.45, 0.46, 0.55); hi = vec3(0.68, 0.69, 0.76); len = 1.1;
   }
+  // Re-Seed layers: same rules, a new setting. Lawn-like grasses take the
+  // layer's turf; wheat, giant grass and moon moss keep their ring's colour.
+  if (uLayer == 0 || c == 4 || c == 6) return;
+  vec3 L0, L1, L2; float lk;
+  if (uLayer == 1) {        // golf course: cool emerald, fine and short
+    L0 = vec3(0.07, 0.34, 0.17); L1 = vec3(0.22, 0.58, 0.25); L2 = vec3(0.45, 0.76, 0.33); lk = 0.72;
+  } else if (uLayer == 2) { // palace garden: deep, blue-leaning green
+    L0 = vec3(0.06, 0.27, 0.15); L1 = vec3(0.18, 0.48, 0.24); L2 = vec3(0.38, 0.66, 0.31); lk = 0.85;
+  } else if (uLayer == 3) { // moss garden: deep velvet moss, very short
+    L0 = vec3(0.10, 0.25, 0.10); L1 = vec3(0.27, 0.45, 0.18); L2 = vec3(0.50, 0.63, 0.30); lk = 0.6;
+  } else {                  // prairie: dry, golden green, long
+    L0 = vec3(0.30, 0.36, 0.13); L1 = vec3(0.55, 0.58, 0.24); L2 = vec3(0.77, 0.75, 0.38); lk = 1.35;
+  }
+  // Keep each grass's own step from the lawn (clover cooler, tall deeper...).
+  vec3 base = vec3(0.400, 0.640, 0.160);
+  vec3 dv = mid - base;
+  lo = L0 + dv * 0.8; mid = L1 + dv * 0.8; hi = L2 + dv * 0.8; len *= lk;
 }
 
 vec3 ramp(vec3 lo, vec3 mid, vec3 hi, float k) {
@@ -243,8 +261,19 @@ vec3 ramp(vec3 lo, vec3 mid, vec3 hi, float k) {
 }
 
 // ---------- features ----------
+// Golf bunker / raked gravel: pale ground with soft raked lines.
+vec3 raked(vec2 p, float cell, vec3 a, vec3 b, float n) {
+  float rt = max(exp2(float((texelFetch(uState, ivec2(floor(p / uTexel)) & ivec2(511), 0).a >> 4u) & 7u)), uTexel);
+  vec2 q = p / (rt * 0.9);
+  float w = vnoise(p / (rt * 6.0)) * 2.4;
+  float lines = 0.5 + 0.5 * sin((q.x * 0.8 + q.y * 0.6 + w) * 3.14159);
+  return mix(a, b, n) * (0.93 + 0.07 * lines) * (0.96 + 0.06 * vnoise(p / (rt * 0.3)));
+}
+
 vec3 featureColor(int c, vec2 p, float cell) {
   float n = fbm(p / (cell * 3.0));
+  if (c == 8 && uLayer == 1) return raked(p, cell, vec3(0.84, 0.76, 0.56), vec3(0.91, 0.85, 0.67), n);   // sand bunker
+  if (c == 8 && uLayer == 3) return raked(p, cell, vec3(0.70, 0.68, 0.63), vec3(0.80, 0.78, 0.72), n);   // raked gravel
   if (c == 8) { // flower bed: leafy clumps on mulch, each clump one kind of flower
     // Clumps are sized in the ring's tiles (world units), so a bed keeps its
     // look as the camera zooms; ~2.4 tiles per clump.
@@ -305,7 +334,11 @@ vec3 featureColor(int c, vec2 p, float cell) {
       vec2 o = vec2(cc) + 0.25 + 0.5 * h2(cc, 11u);
       float R = 0.56 + 0.16 * h01(uvec2(cc + ivec2(1 << 20)) + 5u);
       float pick = h01(uvec2(cc + ivec2(1 << 20)) + 9u);
+      // Palace garden: roses only (crimson, blush, cream); prairie: wild blues and golds.
+      if (uLayer == 2) pick = pick < 0.5 ? 0.1 : pick < 0.8 ? 0.8 : 0.6;
+      else if (uLayer == 4) pick = pick < 0.5 ? 0.95 : 0.4;
       vec3 pet = pick < 0.25 ? vec3(0.88, 0.43, 0.33) : pick < 0.47 ? vec3(0.96, 0.82, 0.40) : pick < 0.68 ? vec3(0.95, 0.92, 0.84) : pick < 0.86 ? vec3(0.85, 0.56, 0.66) : vec3(0.68, 0.62, 0.84);
+      if (uLayer == 2 && pick < 0.25) pet = vec3(0.70, 0.15, 0.19); // crimson rose
       vec3 eye = pick < 0.47 ? vec3(0.36, 0.22, 0.12) : vec3(0.92, 0.70, 0.26);
       int nf = 3 + int(h01(uvec2(cc + ivec2(1 << 20)) + 13u) * 3.0);
       for (int k = 0; k < 5; k++) {
@@ -343,6 +376,8 @@ vec3 featureColor(int c, vec2 p, float cell) {
   }
   float edge = smoothstep(0.02, 0.12, second - best);
   vec3 gravel = mix(vec3(0.66, 0.60, 0.50), vec3(0.74, 0.68, 0.57), vnoise(p / (cell * 0.35)));
+  // Palace garden: paths are clipped pale gravel walks, no stepping stones.
+  if (uLayer == 2) return gravel * 1.08;
   vec3 stone = mix(vec3(0.80, 0.75, 0.64), vec3(0.88, 0.84, 0.74), n);
   return mix(gravel, stone, edge);
 }
@@ -780,7 +815,8 @@ void main() {
   // Two tones, set by mow direction.
   // Both sit clearly above the uncut turf and both are warm (yellower, less
   // blue); B is the lighter, warmer one, so the pair reads as two-tone stripes.
-  vec3 cutC = ramp(g.lo, g.mid, g.hi, k + mix(0.11, 0.22, g.tone));
+  // The golf course mows a crisper, stronger two-tone.
+  vec3 cutC = ramp(g.lo, g.mid, g.hi, k + mix(0.11, 0.22, g.tone) * (uLayer == 1 ? 1.3 : 1.0));
   cutC *= mix(vec3(1.0, 1.0, 0.9), vec3(1.035, 1.0, 0.8), g.tone);
   vec3 baseC = mix(tallC, cutC, m);
 

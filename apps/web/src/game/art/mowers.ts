@@ -33,6 +33,23 @@ export function tierColor(tier: number) {
 }
 
 export const INK = "#2e2620";
+
+/**
+ * Re-Seed stars re-thread the merrow border; the body keeps its tier livery.
+ * 1 star gold, 2 silver, 3 copper, 4 rose gold, then gold again.
+ */
+export const STAR_THREADS = ["#b8862a", "#8f9aa3", "#a65f2e", "#b36a6a"];
+
+/** The texture colour index for a tier's livery with a Re-Seed thread. */
+export function mowerColor(tier: number, stars: number) {
+  return tierColor(tier) + (stars > 0 ? 8 * (1 + ((stars - 1) % STAR_THREADS.length)) : 0);
+}
+
+function palette(color: number): MowerPalette {
+  const pal = PALETTES[color % PALETTES.length];
+  const star = Math.floor(color / PALETTES.length);
+  return star > 0 ? { ...pal, edge: STAR_THREADS[(star - 1) % STAR_THREADS.length] } : pal;
+}
 const METAL = "#a3a6a0";
 const METAL_D = "#6f736d";
 const TYRE = "#2b2826";
@@ -772,7 +789,7 @@ export function renderMower(tier: number, color: number, px: number, t = 0): HTM
   c.scale(s, s);
   const lw = Math.max(1.1 / s, 0.022);
   c.lineJoin = "round";
-  const pal = PALETTES[color % PALETTES.length];
+  const pal = palette(color);
   DRAW[tier - 1](c, pal, { lw, t });
   embroider(cv, pal);
   return cv;
@@ -841,7 +858,7 @@ export function renderCar(tier: number, color: number, px: number): HTMLCanvasEl
   c.translate(px / 2, px / 2);
   c.scale(s, s);
   c.lineJoin = "round";
-  drawCar(c, PALETTES[color % PALETTES.length], tier, Math.max(1.1 / s, 0.022));
+  drawCar(c, palette(color), tier, Math.max(1.1 / s, 0.022));
   return cv;
 }
 

@@ -300,9 +300,15 @@ export class ClientMirror {
         case 9:
           this.events.push({ t: "emote", id, emote: r.u8r() });
           break;
-        case 10:
-          this.events.push({ t: "reseed", id, stars: r.u8r() });
+        case 10: {
+          const stars = r.u8r();
+          const inf = this.infos.get(id);
+          if (inf) inf.stars = stars;
+          const m = this.mowers.get(id);
+          if (m) m.stars = stars;
+          this.events.push({ t: "reseed", id, stars });
           break;
+        }
         case 11:
           this.events.push({ t: "spawn", id });
           break;

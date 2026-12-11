@@ -351,6 +351,30 @@ export class Sound {
     });
   }
 
+  /** Re-Seed: a slow rising pentatonic arpeggio over a soft swell, like a seed bell. */
+  reseed() {
+    const ctx = this.ctx;
+    if (!ctx || this.muted) return;
+    const t = ctx.currentTime;
+    this.puff(t, 0.05);
+    [392, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      for (const det of [0, 3]) {
+        const o = ctx.createOscillator();
+        o.type = "sine";
+        o.frequency.value = f;
+        o.detune.value = det;
+        const g = ctx.createGain();
+        const at = t + 0.15 + i * 0.17;
+        g.gain.setValueAtTime(0, at);
+        g.gain.linearRampToValueAtTime(0.045 / (1 + i * 0.4), at + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0004, at + 1.8);
+        o.connect(g).connect(this.fx);
+        o.start(at);
+        o.stop(at + 1.9);
+      }
+    });
+  }
+
   private puff(at: number, gain: number) {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();

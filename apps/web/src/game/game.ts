@@ -25,6 +25,7 @@ import { Actors } from "./actors";
 import { sound } from "./audio";
 import { Input } from "./input";
 import { Lawn } from "./lawn";
+import { LAYERS, ReseedFx, layerOf } from "./reseed-fx";
 import type { LocalTransport, Transport } from "./transport";
 
 /** Lawn canvas pixel budget: 2 Mpx held 60 fps with headroom, 5.2 Mpx did not. */
@@ -45,11 +46,13 @@ export interface Hud {
   ring: number;
   x: number;
   y: number;
-  board: { id: number; name: string; mass: number; tier: number; me: boolean; bot: boolean }[];
+  board: { id: number; name: string; mass: number; tier: number; me: boolean; bot: boolean; stars: number }[];
   burstLocked: boolean;
   mowedBy: string | null;
   evolvedTo: number | null;
   stars: number;
+  /** For a few seconds after a Re-Seed: the new layer's name and my star count. */
+  reseeded: { stars: number; layer: string } | null;
   rtt: number;
 }
 
@@ -63,6 +66,8 @@ export interface GameHooks {
   notice?: (n: string) => void;
   /** I evolved to a new tier during play. */
   evolved?: (tier: number) => void;
+  /** I reached Planet barber and re-seeded. */
+  reseeded?: (stars: number) => void;
 }
 
 export interface Prefs {
@@ -131,6 +136,13 @@ export class Game {
   private mowedAt = -10;
   private evolvedTo: number | null = null;
   private evolvedAt = -10;
+  private fx: ReseedFx;
+  private reseededAt = -1e9;
+  private reseedStars = 0;
+  /** After a Re-Seed the camera holds far out until this time, then springs in. */
+  private camHoldUntil = 0;
+  private camJump = false;
+  private lastMe: MowerSample | null = null;
   private width = 1;
   private height = 1;
   private visible = true;
@@ -155,6 +167,7 @@ export class Game {
       ground: (sx, sy) => unproject(this.lastCam, sx, sy),
     });
     document.addEventListener("visibilitychange", this.onVis);
+    this.fx = new ReseedFx(actorCanvas);
   }
 
   private onVis = () => {
@@ -355,7 +368,16 @@ export class Game {
       ty = me.y;
     } else wpp = 30 / long;
     const target = Math.log(wpp);
-    if (this.prefs.reduced) {
+    if (this.camJump) {
+      this.camJump = false;
+      C.lw = target;
+      C.v = 0;
+    }
+    if (performance.now() < this.camHoldUntil) {
+      // Re-Seed: held far out over the new lawn while the old world shrinks away.
+      C.lw = target + Math.log(14);
+      C.v = 0;
+    } else if (this.prefs.reduced) {
       C.lw += (target - C.lw) * Math.min(1, dt / 1.2);
     } else {
       [C.lw, C.v] = spring(C.lw, C.v, target, 2.2, dt);
@@ -416,6 +438,18 @@ export class Game {
     this.input.update(now);
     if (this.phase === "play" && Math.abs(wrapAngle(this.input.intent.angle - prevAngle)) > 0.05 && !this.pendingTurn) this.pendingTurn = { at: Math.min(now, this.input.lastSteerAt || now), angle: this.input.intent.angle };
 
+    // Events first: a Re-Seed needs the old world's last frame before the
+    // teleport lands in this frame's drawing.
+    const evs = this.mirror.drainEvents();
+    if (this.phase === "play" && this.lastMe && evs.some((e) => e.t === "reseed" && e.id === this.mirror.myId)) {
+      // The mirror already holds the new star count; the old world wears the old layer.
+      this.draw(this.lastCam, this.lastMe, now / 1000, 0, layerOf(Math.max(0, (this.mirror.me()?.stars ?? 1) - 1)));
+      this.fx.start([this.lawnCanvas, this.actorCanvas], this.width, this.height, this.dpr, this.prefs.reduced, now);
+      if (this.prefs.reduced) this.camJump = true;
+      else this.camHoldUntil = now + ReseedFx.HOLD * 1000;
+      this.pred.init = false;
+    }
+
     const prevH = this.pred.h;
     const me = this.predict(dt);
     if (this.pendingTurn && me && Math.abs(wrapAngle(me.h - prevH)) > 1e-4) {
@@ -430,25 +464,12 @@ export class Game {
       this.input.anchor.x = ax;
       this.input.anchor.y = ay;
     }
-    this.events(me);
+    this.events(me, evs);
+    this.lastMe = me;
 
     const time = now / 1000;
-    this.lawn?.render({
-      cx: cam.cx,
-      cy: cam.cy,
-      wpp: cam.wpp,
-      width: this.width,
-      height: this.height,
-      now: this.mirror.renderTime(0),
-      time,
-      dark: this.prefs.dark ? 1 : 0,
-      reduced: this.prefs.reduced,
-      bounds: this.mirror.bounds,
-      page: this.prefs.page,
-      regrow: this.phase === "start" ? 6 : 1,
-      orbit: this.mirror.bounds ? 0 : Math.min(1, Math.max(0, (Math.hypot(cam.cx, cam.cy) - RING_RADII[5]) / 2500)),
-    });
-    this.actors.frame({ mirror: this.mirror, t: this.mirror.renderTime(0.1), me, cam, time, dt, reduced: this.prefs.reduced, dark: this.prefs.dark, showNames: this.phase === "play", broken: this.broken });
+    this.draw(cam, me, time, dt);
+    this.fx.draw(now, cam, this.dpr);
 
     // Sound: the crunch for every tile I cut this snapshot, and the engine.
     if (this.phase === "play" && me) {
@@ -472,16 +493,37 @@ export class Game {
     if (this.frames.length > 600) this.frames.shift();
   };
 
-  private events(me: MowerSample | null) {
+  private draw(cam: { cx: number; cy: number; wpp: number; width: number; height: number }, me: MowerSample | null, time: number, dt: number, layer = layerOf(this.mirror.me()?.stars ?? 0)) {
+    this.lawn?.render({
+      cx: cam.cx,
+      cy: cam.cy,
+      wpp: cam.wpp,
+      width: this.width,
+      height: this.height,
+      now: this.mirror.renderTime(0),
+      time,
+      dark: this.prefs.dark ? 1 : 0,
+      reduced: this.prefs.reduced,
+      bounds: this.mirror.bounds,
+      page: this.prefs.page,
+      regrow: this.phase === "start" ? 6 : 1,
+      layer,
+      orbit: this.mirror.bounds ? 0 : Math.min(1, Math.max(0, (Math.hypot(cam.cx, cam.cy) - RING_RADII[5]) / 2500)),
+    });
+    this.actors.frame({ mirror: this.mirror, t: this.mirror.renderTime(0.1), me, cam, time, dt, reduced: this.prefs.reduced, dark: this.prefs.dark, showNames: this.phase === "play", broken: this.broken });
+  }
+
+  private events(me: MowerSample | null, evs: ReturnType<ClientMirror["drainEvents"]>) {
     const M = this.mirror;
-    for (const e of M.drainEvents()) {
+    const reseeding = evs.some((e) => e.t === "reseed" && e.id === M.myId);
+    for (const e of evs) {
       const mine = e.id === M.myId;
       const m = M.mowers.get(e.id);
       const s = m ? (mine && me ? me : M.sample(m, M.renderTime(0.1))) : null;
       switch (e.t) {
         case "evolve":
           if (s) this.actors.puff(s.x, s.y, Math.max(bodyWidth(s.mass), deckWidth(e.tier)) * 1.2, 16, 0xf3efe0, this.prefs.reduced);
-          if (mine && this.phase === "play") {
+          if (mine && this.phase === "play" && !reseeding) {
             sound.chime();
             this.hooks.evolved?.(e.tier);
             this.evolvedTo = e.tier;
@@ -510,6 +552,14 @@ export class Game {
         case "burst":
           if (mine && this.phase === "play") sound.whoosh();
           break;
+        case "reseed":
+          if (mine && this.phase === "play") {
+            sound.reseed();
+            this.reseededAt = performance.now();
+            this.reseedStars = e.stars;
+            this.hooks.reseeded?.(e.stars);
+          }
+          break;
         case "eject":
           if (mine && this.phase === "play") sound.tick(700, 0.05);
           break;
@@ -523,7 +573,7 @@ export class Game {
     const nowMs = performance.now();
     const board = M.board.map((r) => {
       const m = M.infos.get(r.id);
-      return { id: r.id, name: m?.name || "Mower", mass: r.mass, tier: r.tier, me: r.id === M.myId, bot: !!m?.bot };
+      return { id: r.id, name: m?.name || "Mower", mass: r.mass, tier: r.tier, me: r.id === M.myId, bot: !!m?.bot, stars: m?.stars ?? 0 };
     });
     const mass = me?.mass ?? 0;
     const tier = me?.tier ?? 1;
@@ -548,6 +598,7 @@ export class Game {
       // The banner and the mower card read the same tier: a banner for a tier you no longer hold goes away.
       evolvedTo: nowMs - this.evolvedAt < 2600 && this.evolvedTo === tier ? this.evolvedTo : null,
       stars: mine?.stars ?? 0,
+      reseeded: nowMs - this.reseededAt < 5500 ? { stars: this.reseedStars, layer: LAYERS[layerOf(this.reseedStars)] } : null,
       rtt: M.rtt,
     });
   }
@@ -555,6 +606,7 @@ export class Game {
   dispose() {
     this.stopPing();
     cancelAnimationFrame(this.raf);
+    this.fx.dispose();
     document.removeEventListener("visibilitychange", this.onVis);
     this.input.dispose();
     this.transport?.close();

@@ -130,6 +130,7 @@ export function GameView() {
           startDemo(g);
         },
         evolved: (t) => metrics.tier(t),
+        reseeded: (n) => metrics.reseed(n),
       },
       { reduced, dark: prefs.theme === "dark", page: [...PAGE[prefs.theme]] as [number, number, number] },
     );

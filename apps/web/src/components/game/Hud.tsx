@@ -8,6 +8,19 @@ import { cn } from "@/lib/utils";
 import { badgeUrl } from "./art";
 import { Gauge } from "./Gauge";
 import { Minimap } from "./Minimap";
+import { StarIcon } from "./HandIcons";
+
+/** Re-Seed stars after a name: one star, and the count from two. */
+function Stars({ n, className }: { n: number; className?: string }) {
+  if (n <= 0) return null;
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-0.5 text-foreground", className)} title={`Re-Seeded ${n} ${n === 1 ? "time" : "times"}`}>
+      <StarIcon className="size-4" />
+      {n > 1 && <span className="text-xs font-bold tabular-nums">{n}</span>}
+      <span className="sr-only">{`, ${n} Re-Seed${n === 1 ? "" : "s"}`}</span>
+    </span>
+  );
+}
 
 
 function Leaderboard({ hud }: { hud: HudState }) {
@@ -23,7 +36,10 @@ function Leaderboard({ hud }: { hud: HudState }) {
         {rows.map((r, i) => (
           <li key={r.id} className={cn("flex items-center gap-2 rounded-md px-1.5 py-0.5", r.me && "bg-muted font-bold")}>
             <span className="w-5 text-right text-muted-foreground tabular-nums">{i + 1}</span>
-            <span className="min-w-0 flex-1 truncate">{r.name}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+              <span className="truncate">{r.name}</span>
+              <Stars n={r.stars} />
+            </span>
             {r.bot && <span className="rounded-sm border border-dashed border-border px-1 text-xs text-muted-foreground" title="Bot">bot</span>}
             <span className="tabular-nums">{fmtMass(r.mass)}</span>
           </li>
@@ -31,7 +47,10 @@ function Leaderboard({ hud }: { hud: HudState }) {
         {!meShown && hud.rank > 0 && (
           <li className="mt-1 flex items-center gap-2 rounded-md border-t border-dashed border-border bg-muted px-1.5 pt-1 font-bold">
             <span className="w-5 text-right tabular-nums">{hud.rank}</span>
-            <span className="min-w-0 flex-1 truncate">{hud.name}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+              <span className="truncate">{hud.name}</span>
+              <Stars n={hud.stars} />
+            </span>
             <span className="tabular-nums">{fmtMass(hud.mass)}</span>
           </li>
         )}
@@ -61,6 +80,24 @@ function TierRow({ tier, best }: { tier: number; best: number }) {
         );
       })}
     </ul>
+  );
+}
+
+function ReseedCard({ stars, layer }: { stars: number; layer: string }) {
+  return (
+    <div role="status" className="pointer-events-none absolute inset-x-0 top-20 flex justify-center px-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-2">
+      <div className="flex items-center gap-3 rounded-full bg-badge py-2 pr-6 pl-3 text-badge-thread shadow-card outline-2 -outline-offset-6 outline-dashed outline-badge-thread/70">
+        <span className="grid size-12 place-items-center rounded-full bg-badge-thread text-badge">
+          <StarIcon className="size-8" />
+        </span>
+        <div>
+          <p className="display-caps text-xl">Re-Seeded · {layer}</p>
+          <p className="text-sm opacity-90">
+            Back to a reel mower on a bigger lawn. Star {stars}, +{Math.min(50, stars * 5)}% growth.
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -126,8 +163,9 @@ export function Hud({
           </p>
         </div>
       )}
-      {evo && !hud.mowedBy && <EvolutionCard tier={evo} />}
-      {coach && !evo && !hud.mowedBy && (
+      {hud.reseeded && !hud.mowedBy && <ReseedCard stars={hud.reseeded.stars} layer={hud.reseeded.layer} />}
+      {evo && !hud.mowedBy && !hud.reseeded && <EvolutionCard tier={evo} />}
+      {coach && !evo && !hud.mowedBy && !hud.reseeded && (
         <p className="card-float pointer-events-none absolute inset-x-3 bottom-36 mx-auto w-fit max-w-[22rem] px-3 py-2 text-center text-sm">
           Drag on the left to steer. Tap the right side to burst{hud.burstLocked ? " (from Tier 4)" : ""}.
         </p>
@@ -151,7 +189,11 @@ export function Hud({
           <div className="grid min-w-0 flex-1 gap-1">
             <p className="display-caps line-clamp-2 text-balance text-xl leading-[1.05] sm:text-2xl">{t.name}</p>
             <p className="flex items-baseline gap-2 truncate text-sm text-muted-foreground">
-              <span className="hidden truncate sm:inline">{hud.name}</span>
+              <span className="hidden min-w-0 items-center gap-1 sm:inline-flex">
+                <span className="truncate">{hud.name}</span>
+                <Stars n={hud.stars} />
+                <span aria-hidden="true">·</span>
+              </span>
               <span className="text-foreground font-bold tabular-nums">{fmtMass(hud.mass)}</span>
               {hud.stripe > 1.01 && <span className="tabular-nums">stripe ×{hud.stripe.toFixed(2)}</span>}
             </p>

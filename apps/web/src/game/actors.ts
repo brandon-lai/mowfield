@@ -1,6 +1,6 @@
 import { Application, Container, Graphics, PerspectiveMesh, RenderTexture, Sprite, Text, Texture } from "pixi.js";
 import { artScale, bodyWidth, deckWidth, footprint, project, TILT, MF, obstaclesInBox, threatOf, type ClientMirror, type MowerSample, type Obstacle, T } from "@mowfield/sim";
-import { artExtent, renderCar, renderMower, shadowOf, tierColor } from "./art/mowers";
+import { artExtent, mowerColor, renderCar, renderMower, shadowOf } from "./art/mowers";
 import { renderEmote, renderObstacle, renderPile } from "./art/icons";
 
 export interface Cam {
@@ -73,6 +73,7 @@ interface MowerNode {
   emote: Sprite;
   label: Text;
   tag: Sprite | null;
+  star: Sprite | null;
   trail: number[];
   seen: number;
   key: string;
@@ -111,6 +112,7 @@ export class Actors {
   private soft!: Texture;
   private fleck!: Texture;
   private tagTex!: Texture;
+  private starTex!: Texture;
   dpr = 1;
   /** Own mower: screen device px over its texture px (<= 1 means never upscaled). */
   upscale = 0;
@@ -125,6 +127,7 @@ export class Actors {
     this.soft = Texture.from(softDot(64));
     this.fleck = Texture.from(fleck(32));
     this.tagTex = Texture.from(threadTag(48));
+    this.starTex = Texture.from(starMark(48));
     this.ready = true;
   }
 
@@ -170,7 +173,7 @@ export class Actors {
     label.resolution = Math.max(2, this.dpr);
     this.labels.addChild(label);
     this.labels.addChild(emote);
-    n = { root, shadow, body, ghost, cars: [], ring, emote, label, tag: null, trail: [], seen: 0, key: "" };
+    n = { root, shadow, body, ghost, cars: [], ring, emote, label, tag: null, star: null, trail: [], seen: 0, key: "" };
     this.nodes.set(id, n);
     return n;
   }
@@ -182,6 +185,7 @@ export class Actors {
     n.label.destroy();
     n.emote.destroy();
     n.tag?.destroy();
+    n.star?.destroy();
     this.nodes.delete(id);
   }
 
@@ -281,7 +285,7 @@ export class Actors {
       seen.add(m.id);
       const n = this.node(m.id);
       const px = size / cam.wpp;
-      const tx = this.mowerTex(s.tier, tierColor(s.tier), px);
+      const tx = this.mowerTex(s.tier, mowerColor(s.tier, m.stars), px);
       n.body.texture = tx.body;
       n.shadow.texture = tx.shadow;
       if (m.id === meId) this.upscale = (px * this.dpr) / tx.body.width;
@@ -297,7 +301,7 @@ export class Actors {
       // Evolution: the old machine fades out over the new one growing in (1.2 s, no pause).
       const evolving = (s.flags & MF.Evolving) !== 0 && s.evolveFrom > 0 && s.evolveFrom !== s.tier;
       if (evolving) {
-        const g = this.mowerTex(s.evolveFrom, tierColor(s.evolveFrom), px).body;
+        const g = this.mowerTex(s.evolveFrom, mowerColor(s.evolveFrom, m.stars), px).body;
         n.ghost.texture = g;
         n.ghost.visible = true;
         n.ghost.rotation = s.h;
@@ -316,7 +320,10 @@ export class Actors {
         const lx = tr[tr.length - 2];
         const ly = tr[tr.length - 1];
         const step = reach * 0.25;
-        if (lx === undefined || Math.hypot(s.x - lx, s.y - ly) > step) tr.push(s.x, s.y);
+        const gap = lx === undefined ? Infinity : Math.hypot(s.x - lx, s.y - ly);
+        // A respawn or Re-Seed teleports the mower: start a fresh cord rather than a straight wire across the lawn.
+        if (gap > reach * 8) tr.length = 0;
+        if (gap > step) tr.push(s.x, s.y);
         const maxPts = 40;
         if (tr.length > maxPts * 2) tr.splice(0, tr.length - maxPts * 2);
         const bx = s.x - Math.cos(s.h) * reach * 0.95;
@@ -345,7 +352,7 @@ export class Actors {
       s.cars.forEach((c, i) => {
         const node = n.cars[i];
         const csz = reach * 1.9;
-        const ct = this.carTex(s.tier, tierColor(s.tier), csz / cam.wpp);
+        const ct = this.carTex(s.tier, mowerColor(s.tier, m.stars), csz / cam.wpp);
         node.body.texture = ct.body;
         node.shadow.texture = ct.shadow;
         node.body.width = node.body.height = csz;
@@ -387,9 +394,12 @@ export class Actors {
       // Labels in screen space.
       const p = toScreen(s.x, s.y);
       const lbl = n.label;
-      const name = m.name || "";
+      // A Re-Seed star after the name; the count shows from two.
+      const name = m.name ? m.name + (m.stars > 1 ? ` ${m.stars}` : "") : "";
       if (lbl.text !== name) lbl.text = name;
-      lbl.visible = f.showNames && !!name && (m.id !== meId || mirror.mode === "classic" || mirror.mode === "zen");
+      // Mowers smaller than a fingernail on screen (the Backyard seen from Orbit) go unnamed, or their labels pile up.
+      const legible = m.id === meId || size / cam.wpp >= 9;
+      lbl.visible = f.showNames && !!name && legible && (m.id !== meId || mirror.mode === "classic" || mirror.mode === "zen");
       const below = toScreen(s.x, s.y + size * 0.42);
       lbl.position.set(p.x + (m.bot ? 8 : 0), below.y + 4);
       if (m.bot) {
@@ -402,6 +412,16 @@ export class Actors {
         n.tag.visible = lbl.visible;
         n.tag.position.set(lbl.x - lbl.width / 2 - 1, lbl.y + lbl.height / 2);
       } else if (n.tag) n.tag.visible = false;
+      if (m.stars > 0) {
+        if (!n.star) {
+          n.star = new Sprite(this.starTex);
+          n.star.anchor.set(0, 0.5);
+          n.star.width = n.star.height = 15;
+          this.labels.addChild(n.star);
+        }
+        n.star.visible = lbl.visible;
+        n.star.position.set(lbl.x + lbl.width / 2 + 1, lbl.y + lbl.height / 2);
+      } else if (n.star) n.star.visible = false;
 
       const em = n.emote;
       if (s.flags & MF.Emote && s.emote > 0) {
@@ -552,6 +572,33 @@ function fleck(px: number) {
   c.beginPath();
   c.moveTo(px * 0.2, px * 0.5);
   c.lineTo(px * 0.8, px * 0.5);
+  c.stroke();
+  return cv;
+}
+
+/** The Re-Seed star: a chunky hand-inked star with a warm gold fill. */
+function starMark(px: number) {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = px;
+  const c = cv.getContext("2d")!;
+  c.translate(px / 2, px / 2 + px * 0.03);
+  const R = px * 0.42;
+  c.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    // Slightly uneven points, as if inked by hand.
+    const r = i % 2 ? R * (0.47 + 0.03 * Math.sin(i * 2.1)) : R * (0.97 + 0.03 * Math.cos(i * 1.3));
+    c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  c.closePath();
+  c.lineJoin = "round";
+  c.lineWidth = px * 0.1;
+  c.strokeStyle = "#faf8f1";
+  c.stroke();
+  c.fillStyle = "#e8b23a";
+  c.fill();
+  c.lineWidth = px * 0.055;
+  c.strokeStyle = "#2e2620";
   c.stroke();
   return cv;
 }

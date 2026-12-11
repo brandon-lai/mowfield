@@ -58,3 +58,12 @@ export function MenuIcon(p: P) {
     </Svg>
   );
 }
+
+/** The Re-Seed star: chunky, hand-inked, warm gold. */
+export function StarIcon(p: P) {
+  return (
+    <Svg {...p} strokeWidth={1.7}>
+      <path d="M12 2.9l2.6 5.6 6 .7-4.5 4.1 1.3 6-5.4-3.1-5.3 3.2 1.2-6.1L3.4 9.2l6.1-.8Z" fill="var(--gold)" />
+    </Svg>
+  );
+}
