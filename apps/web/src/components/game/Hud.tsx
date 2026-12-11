@@ -86,7 +86,7 @@ function TierRow({ tier, best }: { tier: number; best: number }) {
 
 function ReseedCard({ stars, layer }: { stars: number; layer: string }) {
   return (
-    <div role="status" className="pointer-events-none absolute inset-x-0 top-20 flex justify-center px-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-2">
+    <div role="status" className="pointer-events-none absolute inset-x-0 top-[7.5rem] flex justify-center px-3 md:top-20 md:pr-[17rem] xl:pr-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-2">
       <div className="flex items-center gap-3 rounded-full bg-badge py-2 pr-6 pl-3 text-badge-thread shadow-card outline-2 -outline-offset-6 outline-dashed outline-badge-thread/70">
         <span className="grid size-12 place-items-center rounded-full bg-badge-thread text-badge">
           <StarIcon className="size-8" />
@@ -105,7 +105,7 @@ function ReseedCard({ stars, layer }: { stars: number; layer: string }) {
 function EvolutionCard({ tier }: { tier: number }) {
   const t = tierDef(tier);
   return (
-    <div role="status" className="pointer-events-none absolute inset-x-0 top-20 flex justify-center px-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-2">
+    <div role="status" className="pointer-events-none absolute inset-x-0 top-[7.5rem] flex justify-center px-3 md:top-20 md:pr-[17rem] xl:pr-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-2">
       <div className="flex items-center gap-3 rounded-full bg-badge py-2 pr-6 pl-2 text-badge-thread shadow-card outline-2 -outline-offset-6 outline-dashed outline-badge-thread/70">
         <img src={badgeUrl(tier, 52)} width={52} height={52} alt="" />
         <div>
@@ -161,7 +161,7 @@ export function Hud({
       </div>}
 
       {hud.mowedBy && (
-        <div role="status" className="pointer-events-none absolute inset-x-0 top-20 flex justify-center px-3">
+        <div role="status" className="pointer-events-none absolute inset-x-0 top-[7.5rem] flex justify-center px-3 md:top-20 md:pr-[17rem] xl:pr-3">
           <p className="card-float px-4 py-2 text-center">
             Mowed by <b>{hud.mowedBy}</b>. Back to Tier 1, best tier kept.
           </p>
@@ -210,7 +210,7 @@ export function Hud({
         </section>
         )}
 
-        <div className={cn("pointer-events-auto grid justify-items-center gap-1", stripes && "invisible")} aria-hidden={!!stripes}>
+        <div className={cn("pointer-events-auto grid justify-items-center gap-1", stripes && "invisible max-sm:hidden")} aria-hidden={!!stripes}>
           <Minimap x={hud.x} y={hud.y} ring={hud.ring} size={touch ? 84 : 112} />
           <p className="display-caps text-sm text-foreground/80">{ringName(hud.ring)}</p>
         </div>
