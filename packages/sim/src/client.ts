@@ -1,7 +1,7 @@
 import { S2C, R, unrle, ANGLE_Q, MF } from "./protocol";
 import { TileStore, dirAngle, quantTime } from "./tiles";
 import { rasterRing, rasterStroke } from "./raster";
-import { classAtTile, isGrass, CHUNK } from "./world";
+import { ClassCache, isGrass, CHUNK } from "./world";
 import { canCut, stageFactor } from "./field";
 import { GRASSES, type Mode } from "./tables";
 import { T } from "./tuning";
@@ -107,6 +107,9 @@ export class ClientMirror {
    * counts only while its time still equals the tile's mow time.
    */
   lines = new Map<number, Uint8Array>();
+  private lineKey = -1;
+  private lineLast: Uint8Array | undefined;
+  private classes: ClassCache | null = null;
 
   constructor(private clock: () => number = () => performance.now()) {}
 
@@ -165,7 +168,7 @@ export class ClientMirror {
           const n = r.u32();
           const now = tick * this.dt;
           // A blank chunk is all tall grass: hold no tiles for it (they appear when first cut).
-          if (n === 0) this.tiles.chunks.delete(k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768));
+          if (n === 0) this.tiles.drop(k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768));
           else this.tiles.put(k, cx, cy, unrle(r.bytes(n), CHUNK * CHUNK * 3), now);
           this.chunkAt.set(k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768), now);
           this.onChunk?.(k, cx, cy);
@@ -176,7 +179,7 @@ export class ClientMirror {
           const cx = r.i16();
           const cy = r.i16();
           const key = k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768);
-          this.tiles.chunks.delete(key);
+          this.tiles.drop(key);
           this.chunkAt.delete(key);
           break;
         }
@@ -324,22 +327,32 @@ export class ClientMirror {
 
   /** The same rasterization and cut rule as Field.applyStroke, so the mirror matches the server tile for tile. */
   private applyStroke(id: number, kind: number, dir: number, tier: number, now: number, x0: number, y0: number, x1: number, y1: number, w: number) {
-    const seed = this.seed;
+    if (this.classes?.seed !== this.seed) this.classes = new ClassCache(this.seed, 512);
+    const classes = this.classes;
     const bounds = this.bounds;
     const mine = id === this.myId;
     const tally = this.cuts;
+    const a = dirAngle(dir);
+    const sin = Math.sin(a);
+    const cos = Math.cos(a);
+    let lastKey = -1;
+    let lastAt: number | undefined;
     const visit = (k: number, tx: number, ty: number) => {
       const s = 1 << k;
       if (bounds && (Math.abs((tx + 0.5) * s) > bounds.w / 2 || Math.abs((ty + 0.5) * s) > bounds.h / 2)) return;
       // Only rings we hold chunks for are mirrored; finer rings are below render resolution.
       const cx = Math.floor(tx / CHUNK);
       const cy = Math.floor(ty / CHUNK);
-      const at = this.chunkAt.get(k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768));
-      if (at === undefined || now <= at) return;
-      const cls = classAtTile(seed, k, tx, ty);
+      const key = k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768);
+      if (key !== lastKey) {
+        lastKey = key;
+        lastAt = this.chunkAt.get(key);
+      }
+      if (lastAt === undefined || now <= lastAt) return;
+      const cls = classes.at(k, tx, ty);
       if (!isGrass(cls) || !canCut(cls, tier)) return;
       const prev = this.tiles.mow(k, tx, ty, now, dir);
-      if (kind === 0) this.recordLine(k, tx, ty, cx, cy, now, dir, x0, y0, w);
+      if (kind === 0) this.recordLine(key, k, tx, ty, cx, cy, now, sin, cos, x0, y0, w);
       if (mine && stageFactor(prev, GRASSES[cls].regrow) > 0) {
         tally.byGrass[cls]++;
         tally.ring = k;
@@ -350,19 +363,19 @@ export class ClientMirror {
     else rasterRing(x0, y0, x1, y1, visit);
   }
 
-  private recordLine(k: number, tx: number, ty: number, cx: number, cy: number, now: number, dir: number, x0: number, y0: number, w: number) {
-    const key = k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768);
-    let L = this.lines.get(key);
+  private recordLine(key: number, k: number, tx: number, ty: number, cx: number, cy: number, now: number, sin: number, cos: number, x0: number, y0: number, w: number) {
+    let L = key === this.lineKey ? this.lineLast : this.lines.get(key);
     if (!L) {
       // Keep records for chunks that scroll out of view, within a cap.
       if (this.lines.size >= 256) this.lines.delete(this.lines.keys().next().value!);
       L = new Uint8Array(CHUNK * CHUNK * 4);
       this.lines.set(key, L);
     }
+    this.lineKey = key;
+    this.lineLast = L;
     const s = 1 << k;
-    const a = dirAngle(dir);
     // Signed distance of the stroke's centre line from the tile centre, in tiles.
-    const off = ((x0 - (tx + 0.5) * s) * -Math.sin(a) + (y0 - (ty + 0.5) * s) * Math.cos(a)) / s;
+    const off = ((x0 - (tx + 0.5) * s) * -sin + (y0 - (ty + 0.5) * s) * cos) / s;
     const r = w / 2 / s;
     const o = ((ty - cy * CHUNK) * CHUNK + (tx - cx * CHUNK)) * 4;
     const t = quantTime(now);

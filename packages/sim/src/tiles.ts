@@ -50,8 +50,21 @@ export class TileStore {
   /** Called whenever a chunk changes (renderer hook). */
   onWrite: ((c: Chunk, tx: number, ty: number) => void) | null = null;
 
+  private memoKey = -1;
+  private memoNow = NaN;
+  private memo: Chunk | undefined;
+
+  /** Remove a chunk (callers must use this, not chunks.delete, so the lookup memo stays valid). */
+  drop(key: number) {
+    this.chunks.delete(key);
+    this.memoKey = -1;
+    this.memo = undefined;
+  }
+
   private get(k: number, cx: number, cy: number, now: number, create: boolean): Chunk | undefined {
     const key = chunkKey(k, cx, cy);
+    // A big deck touches the same chunk thousands of times at one instant; its checks below already ran.
+    if (key === this.memoKey && now === this.memoNow && this.memo) return this.memo;
     let c = this.chunks.get(key);
     if (c) {
       if (!c.blank && now - c.lastWrite > MAX_REGROW) {
@@ -60,6 +73,9 @@ export class TileStore {
         c.lastSweep = now;
         c.version++;
       } else if (now - c.lastSweep > SWEEP) this.sweep(c, now);
+      this.memoKey = key;
+      this.memoNow = now;
+      this.memo = c;
       return c;
     }
     if (!create) return undefined;
@@ -142,7 +158,7 @@ export class TileStore {
 
   /** Drop chunks with no writes for longer than the longest regrowth (they are all tall). */
   evict(now: number) {
-    for (const [key, c] of this.chunks) if (now - c.lastWrite > MAX_REGROW + 5) this.chunks.delete(key);
+    for (const [key, c] of this.chunks) if (now - c.lastWrite > MAX_REGROW + 5) this.drop(key);
   }
 
   ageAt(x: number, y: number, now: number) {

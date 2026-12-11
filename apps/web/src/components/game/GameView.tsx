@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { STRIPES_LAWN, STRIPES_ROUND_S, T, captureDrawing, cleanName, type Drawing, type Mode } from "@mowfield/sim";
+import { STRIPES_LAWN, STRIPES_ROUND_S, T, captureDrawing, cleanName, tierDef, type Drawing, type Mode } from "@mowfield/sim";
+import { fmtMass } from "@/lib/format";
 import { Game, type Hud as HudState } from "@/game/game";
 import { LocalTransport, SocketTransport } from "@/game/transport";
 import { webgl2Available } from "@/game/lawn";
@@ -71,7 +72,7 @@ export function GameView() {
   /** The online field we're on, so a dropped socket can rejoin it instead of ending the game. */
   const onlineRef = useRef<{ field: string; name: string; mode: Mode; tries: number } | null>(null);
   /** A Stripes round: the sim time it started, the name it's signed with, and the finished drawing. */
-  const round = useRef<{ start: number | null; name: string } | null>(null);
+  const round = useRef<{ start: number | null; name: string; w: number; h: number } | null>(null);
   const [drawing, setDrawing] = useState<{ d: Drawing; name: string; online: boolean; early: boolean; left: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -116,7 +117,10 @@ export function GameView() {
           onlineRef.current = null;
           metrics.end();
           if (on || g.online) toast.error("Lost the connection to the field. Back to the start.", { id: "rejoin" });
-          else toast.error(`The field stopped (${why}). Back to the start.`);
+          else {
+            console.warn("field stopped:", why);
+            toast.error("The game stopped unexpectedly. Back to the start.");
+          }
           g.leave();
           setField(null);
           setUrlParty(null);
@@ -179,8 +183,10 @@ export function GameView() {
       const devSeed = import.meta.env.DEV ? (window as { __SEED?: number }).__SEED : undefined;
       const seed = devSeed ?? (Math.random() * 2 ** 31) | 0;
       const stripes = mode === "stripes";
-      g.connect(new LocalTransport({ seed, mode, bounds: stripes ? { ...STRIPES_LAWN } : null, botMin: stripes ? 0 : 30, startMass: stripes ? (T.STRIPES_MASS as number) : undefined }), "play", name, mode);
-      round.current = stripes ? { start: null, name } : null;
+      // A portrait phone gets the same lawn stood upright, so it fills the screen instead of a strip of it.
+      const lawn = innerHeight > innerWidth * 1.15 ? { w: STRIPES_LAWN.h, h: STRIPES_LAWN.w } : { ...STRIPES_LAWN };
+      g.connect(new LocalTransport({ seed, mode, bounds: stripes ? lawn : null, botMin: stripes ? 0 : 30, startMass: stripes ? (T.STRIPES_MASS as number) : undefined }), "play", name, mode);
+      round.current = stripes ? { start: null, name, ...lawn } : null;
       setDrawing(null);
     };
     let joined: string | null = null;
@@ -231,7 +237,7 @@ export function GameView() {
     round.current = null;
     g.local?.pause(true);
     g.input.enabled = false;
-    const d = captureDrawing(g.mirror.tiles, STRIPES_LAWN.w, STRIPES_LAWN.h, g.mirror.serverNow);
+    const d = captureDrawing(g.mirror.tiles, r.w, r.h, g.mirror.serverNow);
     setDrawing({ d, name: r.name, online: true, early: (stripesLeft ?? 0) > 1, left: Math.max(0, stripesLeft ?? 0) });
     void serverUp().then((up) => !up && setDrawing((x) => x && x.d === d ? { ...x, online: false } : x));
   };
@@ -288,7 +294,18 @@ export function GameView() {
         </div>
       )}
 
-      <TopBar phase={phase} onLeave={leave} onCopyParty={field ? copyParty : undefined} />
+      <TopBar
+        phase={phase}
+        onLeave={leave}
+        onCopyParty={field ? copyParty : undefined}
+        leaveWhat={
+          stripesLeft !== null
+            ? "Your drawing so far is lost. To post it or keep it, press Finish instead."
+            : hud && hud.phase === "play"
+              ? `Your ${tierDef(hud.tier).name} and its ${fmtMass(hud.mass)} mass end here.`
+              : undefined
+        }
+      />
 
       {phase === "start" ? (
         gl && <StartPanel onMow={mow} busy={connecting} party={party} onClearParty={() => (setParty(null), setUrlParty(null))} />

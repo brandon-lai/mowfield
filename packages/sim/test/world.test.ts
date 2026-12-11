@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classAt, isGrass, featureCell, featureCellSize, featureDist, FEATURE_SCALE, RING_RADII, RIVER, riverDist, ringAt } from "../src/world";
+import { ClassCache, classAt, classAtTile, isGrass, featureCell, featureCellSize, featureDist, FEATURE_SCALE, RING_RADII, RIVER, riverDist, ringAt } from "../src/world";
 import { Feature } from "../src/tables";
 import { SEED } from "./helpers";
 
@@ -64,5 +64,21 @@ describe("world features", () => {
     const fx = x0 + i * S;
     for (let yy = ys[i] - 6 * S; yy <= ys[i] + 6 * S; yy += S / 4) expect(isGrass(classAt(SEED, fx, yy))).toBe(true);
     expect(RING_RADII[RIVER.ring]).toBeLessThan(x0);
+  });
+});
+
+describe("ClassCache", () => {
+  it("returns exactly classAtTile for every ring, including after eviction", () => {
+    const cache = new ClassCache(1234, 4);
+    let n = 0;
+    for (let k = 0; k < 6; k++)
+      for (let i = 0; i < 400; i++) {
+        const tx = ((i * 7919) % 2000) - 1000 + k * 300;
+        const ty = ((i * 104729) % 2000) - 1000;
+        expect(cache.at(k, tx, ty)).toBe(classAtTile(1234, k, tx, ty));
+        expect(cache.at(k, tx, ty)).toBe(classAtTile(1234, k, tx, ty));
+        n++;
+      }
+    expect(n).toBe(2400);
   });
 });

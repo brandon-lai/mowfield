@@ -18,7 +18,7 @@ type Load = { state: "loading" } | { state: "error" } | { state: "ready"; data: 
 function untilReset(now = new Date()) {
   const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
   const m = Math.max(1, Math.round((next - now.getTime()) / 60000));
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  return m < 60 ? `${m}\u00A0min` : `${Math.floor(m / 60)}\u00A0h ${m % 60}\u00A0min`;
 }
 
 function Board({ title, rows, kind, empty }: { title: string; rows: BoardRow[]; kind: "tier" | "reseeds"; empty: string }) {
@@ -115,7 +115,7 @@ export function BoardsPage() {
       )}
       {load.state === "ready" && (
         <>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid items-start gap-4 md:grid-cols-2">
             <Board title="Highest tier" kind="tier" rows={load.data.tier} empty="Nobody has mowed here today. The top spot is open." />
             <Board title="Most Re-Seeds" kind="reseeds" rows={load.data.reseeds} empty="No Re-Seeds yet today. It takes reaching Tier 20." />
           </div>

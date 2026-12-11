@@ -203,6 +203,16 @@ Chunky, hand-drawn SVG icons with dark outlines and flat warm fills (sound, them
 - The sprite canvas runs without MSAA and the lawn canvas has a pixel budget; see the frame-time row in the README.
 - sloplint gate 62 on `[data-starting-style]`/`[data-ending-style]` is a Base UI false positive; those attributes only exist while animating.
 
+- Leaving a run is destructive, so it asks first ("Leave the field?", with "Keep mowing" focused), and the logo is only a label during play, never a link a stray thumb can hit.
+- The arrow keys steer (screen direction, full throttle while held), so the game is playable without a pointer.
+- Mower name labels never overlap: each frame they're placed greedily (yours, then threats, then bigger mowers), and a label that would collide, or sit on your own mower, hides for that frame.
+- The night grade lifts mown grass (tone B a little more) so the signature two-tone survives the dark theme.
+- On a portrait screen the Stripes lawn stands upright (44 × 72 tiles instead of 72 × 44), so the drawing fills the phone. Drawings keep their own aspect, and the gallery and og:image fit them.
+
+## Fresh-eyes review
+
+One reviewer with no build history read the PRD, this file, craft.md, the capture matrix and contrast output, and followed better-interface. Verdict: **fix**, for one HIGH (one-tap leave with no confirmation). The whole list was fixed in one batch: the HIGH, four MEDIUMs (keyboard steering, the tiny portrait Stripes lawn, colliding name labels, faint dark-mode stripes) and five LOWs (a stretched boards card, a time value that broke across lines, middle-dot strings, a placeholder that gave an instruction, and a toast that showed an internal code). The fixes were recaptured (`files/shots/final/fix1`) and sent back for a verdict on the fixes only.
+
 ## Measured
 
 Contrast and design-pass results are recorded in the README under "Verification".

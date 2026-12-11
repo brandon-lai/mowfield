@@ -121,7 +121,7 @@ export function DrawingMeta({ item, onReport }: { item: GalleryItem; onReport: (
         <p className="truncate font-bold">{item.name}</p>
         <p className="text-sm text-muted-foreground">
           <time dateTime={new Date(item.created_at).toISOString()}>{ago(item.created_at)}</time>
-          {item.shares > 0 && <> · {item.shares === 1 ? "shared once" : `shared ${item.shares} times`}</>}
+          {item.shares > 0 && <>, {item.shares === 1 ? "shared once" : `shared ${item.shares} times`}</>}
         </p>
       </div>
       <IconAction label="Share" onClick={() => void shareLink(item)}>

@@ -927,7 +927,10 @@ void main() {
     col.rgb *= 1.0 - 0.13 * shade;
     col.rgb *= 1.0 + 0.04 * (1.0 - smoothstep(0.30, 0.55, cloud));
     if (uDark > 0.0) {
-      vec3 night = col.rgb * vec3(0.40, 0.48, 0.58) + vec3(0.010, 0.020, 0.040);
+      // Moonlight keeps the stripes: mown grass is graded up (tone B more), so the
+      // signature two-tone doesn't flatten into the dark turf.
+      float lift = 1.0 + (0.24 + 0.16 * g.tone) * m * (1.0 - featA);
+      vec3 night = col.rgb * vec3(0.40, 0.48, 0.58) * lift + vec3(0.010, 0.020, 0.040);
       col.rgb = mix(col.rgb, night, uDark);
     }
   }

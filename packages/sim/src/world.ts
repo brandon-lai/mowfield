@@ -216,6 +216,36 @@ export function classAtTile(seed: number, k: number, tx: number, ty: number) {
   return classAtPoint(seed, k, (tx + 0.5) * s, (ty + 0.5) * s);
 }
 
+/**
+ * Grass class per tile, memoised per chunk. The class comes from seeded noise and
+ * never changes, but computing it is the costliest step of mowing a big deck, so
+ * the mirror and the field look each chunk's classes up once. 255 = not computed.
+ */
+export class ClassCache {
+  private chunks = new Map<number, Uint8Array>();
+  private lastKey = -1;
+  private last: Uint8Array | null = null;
+  constructor(public seed: number, private cap = 1024) {}
+
+  at(k: number, tx: number, ty: number): number {
+    const cx = Math.floor(tx / CHUNK);
+    const cy = Math.floor(ty / CHUNK);
+    const key = k * 4294967296 + (cx + 32768) * 65536 + (cy + 32768);
+    let c = key === this.lastKey ? this.last : this.chunks.get(key);
+    if (!c) {
+      if (this.chunks.size >= this.cap) this.chunks.delete(this.chunks.keys().next().value!);
+      c = new Uint8Array(CHUNK * CHUNK).fill(255);
+      this.chunks.set(key, c);
+    }
+    this.lastKey = key;
+    this.last = c;
+    const i = (ty - cy * CHUNK) * CHUNK + (tx - cx * CHUNK);
+    let v = c[i];
+    if (v === 255) v = c[i] = classAtTile(this.seed, k, tx, ty);
+    return v;
+  }
+}
+
 export function classAt(seed: number, x: number, y: number) {
   const k = ringAt(x, y);
   const s = 1 << k;

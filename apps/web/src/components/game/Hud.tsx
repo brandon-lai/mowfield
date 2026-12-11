@@ -92,9 +92,9 @@ function ReseedCard({ stars, layer }: { stars: number; layer: string }) {
           <StarIcon className="size-8" />
         </span>
         <div>
-          <p className="display-caps text-xl">Re-Seeded · {layer}</p>
+          <p className="display-caps text-xl">Re-Seeded</p>
           <p className="text-sm opacity-90">
-            Back to a reel mower on a bigger lawn. Star {stars}, +{Math.min(50, stars * 5)}% growth.
+            {layer}. Back to a reel mower on a bigger lawn. Star {stars}, +{Math.min(50, stars * 5)}% growth.
           </p>
         </div>
       </div>
@@ -180,9 +180,10 @@ export function Hud({
           {!touch && !stripes && (
             <ul className="card-float grid w-fit gap-1.5 px-3 py-2.5 text-sm whitespace-nowrap">
               <li>
-                <Kbd>Space</Kbd> burst{hud.burstLocked && <span className="text-muted-foreground"> · from Tier 4</span>}
+                <Kbd>Space</Kbd> burst{hud.burstLocked && <span className="text-muted-foreground">, from Tier 4</span>}
               </li>
               <li><Kbd>W</Kbd> eject</li>
+              <li><Kbd>←</Kbd><Kbd>↑</Kbd><Kbd>→</Kbd><Kbd>↓</Kbd> steer</li>
               <li><Kbd>1</Kbd><Kbd>2</Kbd><Kbd>3</Kbd> emotes</li>
             </ul>
           )}
@@ -199,7 +200,6 @@ export function Hud({
               <span className="hidden min-w-0 items-center gap-1 sm:inline-flex">
                 <span className="truncate">{hud.name}</span>
                 <Stars n={hud.stars} />
-                <span aria-hidden="true">·</span>
               </span>
               <span className="text-foreground font-bold tabular-nums">{fmtMass(hud.mass)}</span>
               {hud.stripe > 1.01 && <span className="tabular-nums">stripe ×{hud.stripe.toFixed(2)}</span>}

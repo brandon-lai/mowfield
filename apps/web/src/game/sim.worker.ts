@@ -6,7 +6,7 @@ import { Host, type Mode } from "@mowfield/sim";
 // binary protocol it would use over a WebSocket.
 
 type Start = { t: "start"; seed: number; mode: Mode; bounds?: { w: number; h: number } | null; botMin?: number; maxBotTier?: number; startMass?: number; demo?: boolean; warm?: number };
-type Msg = Start | { t: "msg"; data: ArrayBuffer } | { t: "stop" } | { t: "pause"; paused: boolean } | { t: "health" } | { t: "debug"; mass?: number; x?: number; y?: number };
+type Msg = Start | { t: "msg"; data: ArrayBuffer } | { t: "stop" } | { t: "pause"; paused: boolean } | { t: "health" } | { t: "debug"; mass?: number; x?: number; y?: number; crowd?: number };
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 let host: Host | null = null;
@@ -129,6 +129,18 @@ scope.onmessage = (e: MessageEvent<Msg>) => {
     if (m.x !== undefined && m.y !== undefined) {
       me.x = me.sx = m.x;
       me.y = me.sy = m.y;
+    }
+    if (m.crowd) {
+      // Pull every bot into view around me at a comparable size (frame-time runs).
+      let i = 0;
+      for (const b of host.field.mowers.values()) {
+        if (!b.bot) continue;
+        const a = (i * 2.399) % (Math.PI * 2), r = m.crowd * (0.35 + 0.6 * ((i * 0.618) % 1));
+        b.x = b.sx = me.x + Math.cos(a) * r;
+        b.y = b.sy = me.y + Math.sin(a) * r;
+        b.mass = me.mass * (0.15 + 0.5 * ((i * 0.37) % 1));
+        i++;
+      }
     }
   } else if (m.t === "health") {
     scope.postMessage({ health: host?.health() ?? null });

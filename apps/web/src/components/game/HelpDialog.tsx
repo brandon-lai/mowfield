@@ -12,6 +12,8 @@ export function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-base">
           <dt>Mouse</dt>
           <dd className="text-muted-foreground">Your mower steers toward the pointer. Farther means faster.</dd>
+          <dt>Arrow keys</dt>
+          <dd className="text-muted-foreground">Drive in that direction at full speed, or combine two for a diagonal.</dd>
           <dt><Kbd>Space</Kbd></dt>
           <dd className="text-muted-foreground">Throttle burst, from Tier 4. Costs a little mass.</dd>
           <dt><Kbd>W</Kbd></dt>

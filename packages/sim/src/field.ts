@@ -2,7 +2,7 @@ import { ERAS, GRASSES, MAX_TIER, MODES, type Mode, TIERS, tierDef, tierForMass,
 import { T } from "./tuning";
 import { TileStore, quantDir } from "./tiles";
 import { rasterRing, rasterStroke, q16 } from "./raster";
-import { PLAIN_SEED, classAt, classAtTile, isGrass, obstaclesInBox, ringAt, SOLID, spawnNear, spawnPoint, type Obstacle, ObstacleKind } from "./world";
+import { ClassCache, PLAIN_SEED, classAt, classAtTile, isGrass, obstaclesInBox, ringAt, SOLID, spawnNear, spawnPoint, type Obstacle, ObstacleKind } from "./world";
 import { mulberry32 } from "./rng";
 import { NAME_MAX } from "./names";
 
@@ -257,6 +257,7 @@ export interface FieldOptions {
 let pileSeq = 1;
 
 export class Field {
+  private classes: ClassCache | null = null;
   seed: number;
   startMass: number;
   mode: Mode;
@@ -717,7 +718,8 @@ export class Field {
     const now = st.tick * this.dt;
     let gain = 0;
     let cut = 0;
-    const seed = this.seed;
+    if (this.classes?.seed !== this.seed) this.classes = new ClassCache(this.seed);
+    const classes = this.classes;
     const tier = m.tier;
     const tiles = this.tiles;
     const bounds = this.bounds;
@@ -726,7 +728,7 @@ export class Field {
         const s = 1 << k;
         if (Math.abs((tx + 0.5) * s) > bounds.w / 2 || Math.abs((ty + 0.5) * s) > bounds.h / 2) return;
       }
-      const cls = classAtTile(seed, k, tx, ty);
+      const cls = classes.at(k, tx, ty);
       if (!isGrass(cls) || !canCut(cls, tier)) return;
       const prev = tiles.mow(k, tx, ty, now, st.dir);
       const f = stageFactor(prev, GRASSES[cls].regrow);

@@ -22,6 +22,7 @@ export interface InputHooks {
 const SEND_MIN_MS = 100;
 const KEEPALIVE_MS = 1500;
 const LONG_PRESS_MS = 520;
+const ARROWS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 function isTyping(e: Event) {
   const t = e.target as HTMLElement | null;
@@ -30,7 +31,8 @@ function isTyping(e: Event) {
 
 /**
  * Desktop: the mouse steers (direction and distance from the mower set heading
- * and throttle), Space bursts, W ejects, 1-3 send emotes.
+ * and throttle), or the arrow keys drive in their screen direction at full
+ * throttle; Space bursts, W ejects, 1-3 send emotes.
  * Touch: a floating joystick wherever the left thumb lands; a quick tap on the
  * right half bursts; a two-finger tap ejects; a long press opens emotes.
  */
@@ -48,6 +50,9 @@ export class Input {
   private last = { a: -1, t: -1 };
   private lastSendAt = 0;
   private mouse: { x: number; y: number } | null = null;
+  /** Arrow keys held, for keyboard-only steering. */
+  private keys = new Set<string>();
+  private keyMode = false;
   private stick: { id: number; bx: number; by: number; x: number; y: number } | null = null;
   private taps = new Map<number, { x: number; y: number; t: number }>();
   private longTimer: ReturnType<typeof setTimeout> | null = null;
@@ -65,6 +70,7 @@ export class Input {
     on(el, "pointermove", (e: PointerEvent) => {
       if (e.pointerType === "mouse") {
         this.touchMode = false;
+        if (!this.keys.size) this.keyMode = false;
         this.mouse = { x: e.clientX, y: e.clientY };
       } else this.touchMove(e);
       this.lastSteerAt = e.timeStamp;
@@ -82,7 +88,13 @@ export class Input {
     on(el, "contextmenu", (e: Event) => e.preventDefault());
     on(window, "keydown", (e: KeyboardEvent) => {
       if (!this.enabled || isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.code === "Space") {
+      if (ARROWS.has(e.code)) {
+        e.preventDefault();
+        this.keys.add(e.code);
+        this.keyMode = true;
+        this.touchMode = false;
+        this.lastSteerAt = e.timeStamp;
+      } else if (e.code === "Space") {
         e.preventDefault();
         if (!e.repeat) this.burst();
       } else if (e.code === "KeyW") {
@@ -91,7 +103,11 @@ export class Input {
         this.sendEmote(Number(e.key));
       }
     });
+    on(window, "keyup", (e: KeyboardEvent) => {
+      if (this.keys.delete(e.code)) this.lastSteerAt = e.timeStamp;
+    });
     on(window, "blur", () => {
+      this.keys.clear();
       this.mouse = null;
       this.stick = null;
       this.hooks.onStick(null);
@@ -208,6 +224,12 @@ export class Input {
       const d = Math.hypot(dx, dy);
       if (d > 6) this.intent.angle = this.heading(dx, dy);
       this.intent.throttle = Math.min(1, Math.max(0, (d - 6) / 44));
+    } else if (this.keyMode) {
+      const k = this.keys;
+      const dx = (k.has("ArrowRight") ? 1 : 0) - (k.has("ArrowLeft") ? 1 : 0);
+      const dy = (k.has("ArrowDown") ? 1 : 0) - (k.has("ArrowUp") ? 1 : 0);
+      if (dx || dy) this.intent.angle = this.heading(dx, dy);
+      this.intent.throttle = dx || dy ? 1 : 0;
     } else if (this.touchMode) {
       this.intent.throttle = 0;
     } else if (this.mouse) {

@@ -49,7 +49,7 @@ export class LocalTransport implements Transport {
   }
 
   /** Dev builds only (the worker ignores it otherwise): set my mass or position. */
-  debug(o: { mass?: number; x?: number; y?: number }) {
+  debug(o: { mass?: number; x?: number; y?: number; crowd?: number }) {
     this.w.postMessage({ t: "debug", ...o });
   }
 

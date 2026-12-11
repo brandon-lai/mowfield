@@ -69,10 +69,12 @@ export function StartPanel({
             maxLength={NAME_MAX}
             autoComplete="nickname"
             spellCheck={false}
-            placeholder="Leave blank for a mower name"
+            placeholder="Clover Reel"
+            aria-describedby="name-hint"
             onChange={(e) => setName(e.target.value)}
             className="bg-background text-lg"
           />
+          <p id="name-hint" className="text-sm text-muted-foreground">Leave it blank and we’ll pick a mower name.</p>
         </div>
         <fieldset className="grid gap-1.5">
           <legend className="mb-1.5 text-base font-medium">Mode</legend>

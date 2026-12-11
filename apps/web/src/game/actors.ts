@@ -273,6 +273,9 @@ export class Actors {
     this.cords.clear();
 
     const seen = new Set<number>();
+    // Name labels compete for space after the loop: yours first, then threats, then bigger mowers.
+    const cands: { n: MowerNode; pri: number }[] = [];
+    let meBox: Box | null = null;
     for (const m of mirror.mowers.values()) {
       const s = m.id === meId && meS ? meS : mirror.sample(m, f.t);
       if (!s) continue;
@@ -362,6 +365,7 @@ export class Actors {
         node.body.rotation = node.shadow.rotation = c.h;
       });
 
+      let threat = false;
       // Rings: shield (dashed, slowly turning), threat or prey (colour + arrow).
       const r = n.ring;
       r.clear();
@@ -377,6 +381,7 @@ export class Actors {
         }
       } else if (m.id !== meId && meS && mirror.mode !== "zen" && mirror.mode !== "stripes") {
         const th = threatOf(meS, s);
+        if (th === "threat") threat = true;
         if (th !== "even") {
           const col = th === "threat" ? THREAT : PREY;
           r.circle(0, 0, rr);
@@ -422,6 +427,11 @@ export class Actors {
         n.star.visible = lbl.visible;
         n.star.position.set(lbl.x + lbl.width / 2 + 1, lbl.y + lbl.height / 2);
       } else if (n.star) n.star.visible = false;
+      if (lbl.visible) cands.push({ n, pri: m.id === meId ? Infinity : (threat ? 1e15 : 0) + s.mass });
+      if (m.id === meId) {
+        const half = (size * 0.4) / cam.wpp;
+        meBox = { x0: p.x - half, x1: p.x + half, y0: toScreen(s.x, s.y - size * 0.4).y, y1: below.y };
+      }
 
       const em = n.emote;
       if (s.flags & MF.Emote && s.emote > 0) {
@@ -432,6 +442,7 @@ export class Actors {
       } else em.visible = false;
     }
     for (const id of [...this.nodes.keys()]) if (!seen.has(id)) this.drop(id);
+    declutterLabels(cands, meBox);
 
     // Clippings piles.
     const pseen = new Set<number>();
@@ -635,4 +646,25 @@ function threadTag(px: number) {
   c.fillStyle = "#2e2620";
   c.fill();
   return cv;
+}
+
+type Box = { x0: number; x1: number; y0: number; y1: number };
+
+/** Greedy by priority: a label that would overlap a kept label, or sit on your own mower, is hidden this frame. */
+function declutterLabels(cands: { n: MowerNode; pri: number }[], meBox: Box | null) {
+  cands.sort((a, b) => b.pri - a.pri);
+  const kept: Box[] = [];
+  for (const { n, pri } of cands) {
+    const l = n.label;
+    const x0 = l.x - l.width / 2 - (n.tag?.visible ? 15 : 0);
+    const x1 = l.x + l.width / 2 + (n.star?.visible ? 16 : 0);
+    const b = { x0: x0 - 2, x1: x1 + 2, y0: l.y - 1, y1: l.y + l.height + 1 };
+    const hit = (o: Box) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0;
+    const clash = kept.some(hit) || (pri !== Infinity && meBox !== null && hit(meBox));
+    if (clash) {
+      l.visible = false;
+      if (n.tag) n.tag.visible = false;
+      if (n.star) n.star.visible = false;
+    } else kept.push(b);
+  }
 }
