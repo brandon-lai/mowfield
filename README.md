@@ -4,6 +4,7 @@
 
 Mowfield is a calm multiplayer .io game in the spirit of agar.io (the genre reference): you grow by mowing grass, size grows with the square root of mass, and bigger mowers can mow smaller ones. The calm way to play (long straight stripes) is also the efficient one.
 
+- Play: https://mowfield.vercel.app
 - Design direction: [DESIGN.md](DESIGN.md)
 - Credits and licences: [CREDITS.md](CREDITS.md)
 - Real names and marks, for legal review: [REAL-NAMES.md](REAL-NAMES.md)
