@@ -15,7 +15,14 @@ export interface AudioStats {
   /** Tiles folded into an existing grain because the deck was cutting faster than grains can be spaced. */
   merged: number;
   peak: number;
+  /** Longest delay between a grain's moment and when it was scheduled (s). */
+  lagMax: number;
+  /** Loudest sample seen this session (1.0 = clipping). */
+  peakMax: number;
 }
+
+/** Minimum spacing between grains (s). */
+const GRAIN_GAP = 0.009;
 
 export class Sound {
   ctx: AudioContext | null = null;
@@ -25,12 +32,12 @@ export class Sound {
   private noise!: AudioBuffer;
   private analyser!: AnalyserNode;
   private hum: { o1: OscillatorNode; o2: OscillatorNode; g: GainNode; f: BiquadFilterNode } | null = null;
-  private queue: { at: number; cls: number; gain: number }[] = [];
+  private queue: { at: number; cls: number; gain: number; soft: boolean }[] = [];
   private lastGrainAt = 0;
   fxVol = 0.8;
   musicVol = 0.5;
   muted = false;
-  stats: AudioStats = { grains: 0, tiles: 0, merged: 0, peak: 0 };
+  stats: AudioStats = { grains: 0, tiles: 0, merged: 0, peak: 0, lagMax: 0, peakMax: 0 };
   private peakBuf = new Float32Array(1024);
 
   /** Must run inside a user gesture. */
@@ -91,15 +98,20 @@ export class Sound {
     if (!n) return;
     this.stats.tiles += n;
     // Density scaling: many tiles at once is a denser texture, not a louder one.
-    const g = 0.22 / Math.sqrt(1 + n * 0.35);
+    // Grains are spaced at most ~110 a second, so past a few tiles a frame the
+    // extra tiles fold into the texture rather than thinning each grain out.
+    const g = 0.3 / Math.sqrt(1 + Math.min(n, 3) * 0.35);
     const now = this.ctx.currentTime;
+    // A slow deck cuts a tile or two a second; each tile is then a short
+    // cluster of blade snips so the crunch stays continuous, not a lone tick.
+    const snips = n <= 2 ? 3 : 1;
     for (let cls = 0; cls < byGrass.length; cls++) {
       for (let i = 0; i < byGrass[cls]; i++) {
         if (this.queue.length > 24) {
           this.stats.merged++;
           continue;
         }
-        this.queue.push({ at: now + Math.random() * 0.05, cls, gain: g });
+        for (let k = 0; k < snips; k++) this.queue.push({ at: now + k * 0.045 + Math.random() * 0.03, cls, gain: k ? g * 0.6 : g, soft: k > 0 });
       }
     }
   }
@@ -112,14 +124,23 @@ export class Sound {
     this.queue.sort((a, b) => a.at - b.at);
     while (this.queue.length && this.queue[0].at < now + 0.06) {
       const q = this.queue.shift()!;
-      const at = Math.max(q.at, this.lastGrainAt + 0.007, now);
+      const at = Math.max(q.at, this.lastGrainAt + GRAIN_GAP, now);
+      // Never let the crunch fall behind the deck: a grain that cannot fit
+      // near its moment is folded into the texture already playing.
+      if (at > now + 0.09) {
+        if (!q.soft) this.stats.merged++;
+        continue;
+      }
       this.lastGrainAt = at;
       this.grain(at, q.cls, q.gain);
+      if (!q.soft) this.stats.grains++;
+      this.stats.lagMax = Math.max(this.stats.lagMax, at - q.at);
     }
     this.analyser.getFloatTimeDomainData(this.peakBuf);
     let p = 0;
     for (const v of this.peakBuf) p = Math.max(p, Math.abs(v));
     this.stats.peak = Math.max(this.stats.peak * 0.995, p);
+    this.stats.peakMax = Math.max(this.stats.peakMax, p);
   }
 
   private grain(at: number, cls: number, gain: number) {
@@ -138,7 +159,6 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(0.0008, at + dur);
     src.connect(bp).connect(g).connect(this.fx);
     src.start(at, Math.random() * 0.4, dur + 0.01);
-    this.stats.grains++;
   }
 
   /** Engine hum: a low, soft two-voice drone whose pitch drops as tiers grow. */
