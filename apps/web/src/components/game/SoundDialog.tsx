@@ -26,7 +26,7 @@ export function SoundDialog({ open, onOpenChange }: { open: boolean; onOpenChang
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="label-display text-2xl">Sound</DialogTitle>
+          <DialogTitle className="display-caps text-2xl">Sound</DialogTitle>
           <DialogDescription>Every sound is made in your browser as you play.</DialogDescription>
         </DialogHeader>
         {row("fx", "Effects", prefs.fx, (fx) => setPrefs({ fx, muted: false }), "The cutting crunch, the motor, the chime when you grow.")}

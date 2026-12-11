@@ -100,10 +100,12 @@ The PRD says every number is a starting value. These are the ones changed or add
 | What | Result | How |
 | --- | --- | --- |
 | Time to Tier 5 (PRD's first-session metric) | median 4.27 min, 7 of 7 runs; T2 0.42, T3 1.21, T4 2.09, T6 5.57 min | `RUNS=7 MIN=10 npx tsx packages/sim/scripts/tune.ts`, a scripted average player (straight passes, gentle turns, no perfect play). Target 3 to 5 min: the first era change lands in the first half of a short session, as the PRD's 5 to 20 minute sessions need. |
+| Contrast (`contrast.mjs`, light and dark, 1440 and 390, start, play HUD, gallery, boards, 404) | 0 failing pairs; lowest 5.88:1 (`kbd` hint on the mower card, light) | |
 | Sim tick | p50 0.13 ms, p99 0.50 ms | same script, 30 mowers |
 | Input to visible turn | p50 9.5 ms, max 15.2 ms over 40 large steering jumps | timed from the pointer event's timestamp to the frame that draws the new heading, on the real GPU. Within one 16.7 ms frame. |
 | Crunch | Tier 1 (2 tiles/s): 25 of 25 tiles got their own snip. Tier 7 (208 tiles/s): 14 snips/s at most, the rest in the rustle bed. Tier 8 (339 tiles/s): 13 snips/s. Peak 0.28 (1.0 clips); a tile waits 74 ms at most for its snip | audio stats over 11 s of play (`window.__mow.sound.stats`). Distinct snips are capped at 16 a second and varied in pitch, length and loudness; a soft band-limited rustle bed fades in from 8 tiles/s, so a wide deck sounds full rather than like a hiss. |
 | Stripes read as two-tone | tone A luma 153 to 156, tone B 141, uncut 134 | sampled from a capture of back-and-forth passes |
+| Frame time on the real GPU (`GPU=1`, M-series, production build) | 60 fps, p95 16.7 to 16.8 ms, no frame over 20 ms, in all six runs: 1920×1080 DPR 1, 1440×900 DPR 2 and 390×844 DPR 3 with 4× CPU throttling, each at Tier 1 and Tier 8 | median of 3 runs each, rAF intervals over 10 s of steady circling after a 2 s warm-up (`files/tools/matrix.sh`). Load averages 3.5 to 5.9, two other headless Chromes running (not tinyslam's), battery 63 to 66% after the charger came off (above the 50% rule). The first pass failed at 1440×900 DPR 2 (40 fps, p95 50 ms): 4× MSAA on the sprite layer's RenderTexture at 5+ Mpx. Sprites are alpha-edged textures, so MSAA is now off; the lawn canvas also gets a 2.6 Mpx budget (1.42× at 1440×900, blades keep their CSS size), plus a 15% step down after 1.5 s of slow frames. Lawn at full DPR 2 still dropped frames, so the budget stays. Uncapped (`--disable-gpu-vsync`), 1080p T1 runs about 110 fps. Orbit is a Phase 3 tier, so it gets timed there. |
 
 ## Out of scope
 

@@ -8,7 +8,7 @@ export function Placeholder({ title, line }: { title: string; line: string }) {
       <a href="/" onClick={(e) => (e.preventDefault(), navigate("/"))} className="w-fit rounded-full" aria-label="Mowfield home">
         <Logo />
       </a>
-      <h1 className="label-display text-4xl">{title}</h1>
+      <h1 className="display-caps text-4xl">{title}</h1>
       <p className="text-muted-foreground">{line} It opens with online play.</p>
       <Button variant="secondary" className="w-fit" onClick={() => navigate("/")}>Back to the lawn</Button>
     </main>

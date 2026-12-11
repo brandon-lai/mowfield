@@ -25,6 +25,9 @@ import { Input } from "./input";
 import { Lawn } from "./lawn";
 import type { LocalTransport, Transport } from "./transport";
 
+/** Lawn canvas pixel budget: 2 Mpx held 60 fps with headroom, 5.2 Mpx did not. */
+const LAWN_PX_BUDGET = 2.6e6;
+
 export interface Hud {
   phase: "start" | "play";
   mode: Mode;
@@ -153,13 +156,31 @@ export class Game {
     else sound.suspend();
   };
 
+  /** Device pixel ratio for the sprite canvas, and the lawn's own cap (see lawnDpr). */
+  private dpr = 1;
+  /** Shrinks when frames stay slow; never grows again, so it can't oscillate. */
+  private lawnScale = 1;
+  private frameEma = 16.7;
+  private slowSince = 0;
+
+  /**
+   * The lawn shader is fill-bound: at 1440x900 and DPR 2 (5.2 Mpx) it ran at
+   * ~40 fps on an M-series GPU while 2 Mpx held 60. So the lawn canvas gets a
+   * pixel budget (blades keep their CSS size; the browser upscales the soft
+   * grass, which hides it) and the sprites keep full DPR.
+   */
+  private lawnDpr() {
+    const fit = Math.sqrt(LAWN_PX_BUDGET / (this.width * this.height));
+    return Math.max(0.6, Math.min(this.dpr, fit) * this.lawnScale);
+  }
+
   async start(gl: boolean) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = dpr;
     if (gl) {
       try {
         this.lawn = new Lawn(this.lawnCanvas, 0, this.mirror.tiles);
         this.lawn.lines = this.mirror.lines;
-        this.lawn.dpr = dpr;
       } catch (e) {
         this.hooks.fatal(String(e));
         return;
@@ -178,6 +199,7 @@ export class Game {
     this.width = Math.max(1, r.width);
     this.height = Math.max(1, r.height);
     this.actors.resize(this.width, this.height);
+    if (this.lawn) this.lawn.dpr = this.lawnDpr();
   }
 
   get aspect() {
@@ -324,11 +346,30 @@ export class Game {
     return this.panelY;
   }
 
+  /** Step the lawn's resolution down by 15% after 1.5 s of frames slower than ~54 fps. */
+  private adaptResolution(now: number, gap: number) {
+    if (!this.lawn || gap > 100) return;
+    this.frameEma += (gap - this.frameEma) * 0.05;
+    if (this.frameEma < 18.5) {
+      this.slowSince = 0;
+      return;
+    }
+    if (!this.slowSince) this.slowSince = now;
+    if (now - this.slowSince > 1500 && this.lawnDpr() > 0.6) {
+      this.lawnScale *= 0.85;
+      this.lawn.dpr = this.lawnDpr();
+      this.slowSince = 0;
+      this.frameEma = 16.7;
+    }
+  }
+
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop);
     if (!this.visible) return;
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    const gap = now - this.last;
+    const dt = Math.min(0.1, gap / 1000);
     this.last = now;
+    this.adaptResolution(now, gap);
     const t0 = performance.now();
     const prevAngle = this.input.intent.angle;
     this.input.update(now);

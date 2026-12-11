@@ -101,6 +101,8 @@
   --radius-control: 0.75rem;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-micro: 80ms;
+  --dur-exit: 100ms;
   --dur-fast: 150ms;
   --dur-base: 220ms;
   --dur-slow: 300ms;
@@ -219,8 +221,8 @@
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-card);
   }
-  /* The PRD's labels: condensed, bold, all caps, hand-drawn. Tracking is left at 0 (craft: no tracked caps). */
-  .label-display {
+  /* The PRD's display caps ("PUSH MOWER"): condensed, bold, all caps, hand-drawn. Tracking is left at 0 (craft: no tracked caps). */
+  .display-caps {
     font-family: var(--font-display);
     font-weight: 900;
     text-transform: uppercase;

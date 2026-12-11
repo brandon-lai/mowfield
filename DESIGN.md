@@ -176,6 +176,9 @@ Chunky, hand-drawn SVG icons with dark outlines and flat warm fills (sound, them
 - Every colour after the token block is a token.
 - Mower art and the shader use literal colours because they're art, not UI. They're listed in the art files, not in components.
 - sloplint gate 20 ("no Hallmark stamp") is hallmark bookkeeping, a known false positive.
+- sloplint gate 67 (tracked caps): the PRD pins a condensed, bold, all-caps display face for labels like "PUSH MOWER". The class is `display-caps`, it's the display face itself and is tracked 0.01em, which is the gate's own legal case ("a control on a page whose display is itself uppercase, tracked 0.04em or less").
+- transitions-agent scores 71. Its three "untransitioned overlay" findings are at the usage sites; the shared `ui/dialog` and `ui/tooltip` wrappers fade and zoom from 0.97 to 0.98 on open, with a faster exit (`--dur-exit` 100 ms, tooltip close `--dur-micro` 80 ms). The scanner doesn't follow the wrapper or read CSS-variable durations.
+- The sprite canvas runs without MSAA and the lawn canvas has a pixel budget; see the frame-time row in the README.
 - sloplint gate 62 on `[data-starting-style]`/`[data-ending-style]` is a Base UI false positive; those attributes only exist while animating.
 
 ## Measured

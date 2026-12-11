@@ -50,18 +50,18 @@ export function StartPanel({ onMow, disabled }: { onMow: (name: string, mode: Mo
             aria-label="Mode"
           >
             {MODES.map((m) => (
-              <ToggleGroupItem key={m.id} value={m.id} className="label-display h-11 rounded-lg text-lg aria-pressed:bg-card">
+              <ToggleGroupItem key={m.id} value={m.id} className="display-caps h-11 rounded-lg text-lg aria-pressed:bg-card">
                 {m.title}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
           <p className="min-h-6 text-muted-foreground" aria-live="polite">{MODES.find((m) => m.id === mode)?.line}</p>
         </fieldset>
-        <Button type="submit" size="lg" disabled={disabled} className="label-display h-14 rounded-xl text-3xl">
+        <Button type="submit" size="lg" disabled={disabled} className="display-caps h-14 rounded-xl text-3xl">
           Mow
         </Button>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
-          <p>Playing solo with bots in your browser. Online fields aren't open yet.</p>
+          <p>Playing solo with bots in your browser. Online fields aren’t open yet.</p>
           <nav className="-my-2 -mr-2 flex gap-1" aria-label="More">
             <a href="/gallery" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 underline underline-offset-4 hover:text-foreground" onClick={(e) => (e.preventDefault(), navigate("/gallery"))}>Gallery</a>
             <a href="/boards" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 underline underline-offset-4 hover:text-foreground" onClick={(e) => (e.preventDefault(), navigate("/boards"))}>Boards</a>

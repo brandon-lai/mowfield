@@ -15,7 +15,7 @@ function Leaderboard({ hud }: { hud: HudState }) {
   const meShown = rows.some((r) => r.me);
   return (
     <section aria-label="Leaderboard" className="card-float hidden w-60 p-3 md:block">
-      <h2 className="label-display mb-1.5 text-lg">Leaderboard</h2>
+      <h2 className="display-caps mb-1.5 text-lg">Leaderboard</h2>
       <ol className="grid gap-0.5 text-sm">
         {rows.map((r, i) => (
           <li key={r.id} className={cn("flex items-center gap-2 rounded-md px-1.5 py-0.5", r.me && "bg-muted font-bold")}>
@@ -68,7 +68,7 @@ function EvolutionCard({ tier }: { tier: number }) {
       <div className="flex items-center gap-3 rounded-full bg-badge py-2 pr-6 pl-2 text-badge-thread shadow-card outline-2 -outline-offset-6 outline-dashed outline-badge-thread/70">
         <img src={badgeUrl(tier, 52)} width={52} height={52} alt="" />
         <div>
-          <p className="label-display text-xl">{t.name}</p>
+          <p className="display-caps text-xl">{t.name}</p>
           <p className="text-sm opacity-90">{t.change}</p>
         </div>
       </div>
@@ -146,7 +146,7 @@ export function Hud({
         <section aria-label="Your mower" className="card-float pointer-events-auto flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-3 sm:max-w-[30rem] sm:flex-none sm:p-3">
           <img src={badgeUrl(hud.tier, 56)} width={56} height={56} alt="" className="hidden shrink-0 sm:block" />
           <div className="grid min-w-0 flex-1 gap-1">
-            <p className="label-display line-clamp-2 text-balance text-xl leading-[1.05] sm:text-2xl">{t.name}</p>
+            <p className="display-caps line-clamp-2 text-balance text-xl leading-[1.05] sm:text-2xl">{t.name}</p>
             <p className="flex items-baseline gap-2 truncate text-sm text-muted-foreground">
               <span className="hidden truncate sm:inline">{hud.name}</span>
               <span className="text-foreground font-bold tabular-nums">{fmtMass(hud.mass)}</span>
@@ -159,7 +159,7 @@ export function Hud({
 
         <div className="pointer-events-auto grid justify-items-center gap-1">
           <Minimap x={hud.x} y={hud.y} ring={hud.ring} size={touch ? 84 : 112} />
-          <p className="label-display text-sm text-foreground/80">{ringName(hud.ring)}</p>
+          <p className="display-caps text-sm text-foreground/80">{ringName(hud.ring)}</p>
         </div>
       </div>
 

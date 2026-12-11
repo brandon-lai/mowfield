@@ -6,7 +6,7 @@ export function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="label-display text-2xl">How to play</DialogTitle>
+          <DialogTitle className="display-caps text-2xl">How to play</DialogTitle>
           <DialogDescription>Mow grass to grow. Long straight lines grow you faster.</DialogDescription>
         </DialogHeader>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-base">

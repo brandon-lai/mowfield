@@ -110,7 +110,7 @@ export class Actors {
 
   async init(canvas: HTMLCanvasElement, dpr: number) {
     this.dpr = dpr;
-    await this.app.init({ canvas, backgroundAlpha: 0, antialias: true, resolution: dpr, autoDensity: true, autoStart: false, width: canvas.clientWidth || 1, height: canvas.clientHeight || 1, preference: "webgl" });
+    await this.app.init({ canvas, backgroundAlpha: 0, antialias: false, resolution: dpr, autoDensity: true, autoStart: false, width: canvas.clientWidth || 1, height: canvas.clientHeight || 1, preference: "webgl" });
     this.app.ticker.stop();
     this.world.addChild(this.under, this.cords, this.mowersLayer, this.fxLayer);
     this.app.stage.addChild(this.labels);
@@ -440,7 +440,7 @@ export class Actors {
     if (key !== this.rtKey) {
       this.rtKey = key;
       this.rt?.destroy(true);
-      this.rt = RenderTexture.create({ width: w, height: h, resolution: this.dpr, antialias: true });
+      this.rt = RenderTexture.create({ width: w, height: h, resolution: this.dpr, antialias: false });
       if (this.warp) this.warp.texture = this.rt;
       else {
         this.warp = new PerspectiveMesh({ texture: this.rt, verticesX: 12, verticesY: 12 });
