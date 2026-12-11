@@ -416,16 +416,17 @@ export const DRAW: ((c: C, p: MowerPalette, o: DrawOpts) => void)[] = [
   },
   // 12 Disc mower conditioner: a wide bar of spinning discs, offset to the side
   (c, p, { lw, t }) => {
-    box(c, 0.05, 0.62, 0.32, 1.2, 0.1, p.shade, lw);
+    // Kept inside the canvas with room for the thread border: the first cut ran off the bottom edge.
+    box(c, 0.05, 0.44, 0.28, 0.86, 0.1, p.shade, lw);
     for (let i = 0; i < 5; i++) {
-      const y = 0.14 + i * 0.24;
-      disc(c, 0.05, y, 0.1, METAL, lw * 0.7);
+      const y = 0.1 + i * 0.17;
+      disc(c, 0.05, y, 0.085, METAL, lw * 0.7);
       c.strokeStyle = INK;
       c.lineWidth = lw * 0.8;
       const a = t * 9 + i;
       c.beginPath();
-      c.moveTo(0.05 + Math.cos(a) * 0.09, y + Math.sin(a) * 0.09);
-      c.lineTo(0.05 - Math.cos(a) * 0.09, y - Math.sin(a) * 0.09);
+      c.moveTo(0.05 + Math.cos(a) * 0.075, y + Math.sin(a) * 0.075);
+      c.lineTo(0.05 - Math.cos(a) * 0.075, y - Math.sin(a) * 0.075);
       c.stroke();
     }
     tractor(c, p, lw, { len: 0.9, wid: 0.6, cab: true });
@@ -658,7 +659,7 @@ export function drawCar(c: C, p: MowerPalette, tier: number, lw: number) {
 
 /** How far the art reaches from the body centre, in body widths, for sizing its texture. */
 export function artExtent(tier: number) {
-  if (tier <= 4) return 1.25;
+  if (tier <= 4) return 1.32; // room for the handle and its thread border (1.25 clipped them)
   if (tier === 12 || tier === 13 || tier === 14 || tier === 17) return 1.0;
   if (tier === 20) return 1.1;
   return 1.0;
