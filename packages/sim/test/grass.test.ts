@@ -3,7 +3,7 @@ import { canCut, stageFactor, stageOf, tileMass, maxSpeed } from "../src/field";
 import { Grass, GRASSES, TIERS } from "../src/tables";
 import { T } from "../src/tuning";
 import { TileStore, quantDir } from "../src/tiles";
-import { classAtTile, classAt, ringAt } from "../src/world";
+import { classAtTile, classAt, ringAt, RING_RADII, tileSizeAt } from "../src/world";
 import { cuttableBy, field, findRow, put, run, SEED } from "./helpers";
 
 const PRD = [
@@ -25,6 +25,20 @@ describe("grass", () => {
       // A mower cutting in its own era ring gets the table value (times the one global yield, see README).
       for (const d of TIERS) expect(tileMass(g, d.era, d.tier)).toBeCloseTo(mass * T.GRASS_YIELD * 1, 9);
     }
+  });
+
+  it("tile size doubles per ring, and an outer tile pays by its edge, not its area", () => {
+    // Walking outward along +x crosses each ring once (rings snap to their own chunk grid), and
+    // each ring's tiles are twice the size of the last one's.
+    const sizes: number[] = [];
+    for (let x = 0; x < RING_RADII[5] * 1.2; x += 16) {
+      const s = tileSizeAt(x, 0);
+      if (s !== sizes.at(-1)) sizes.push(s);
+    }
+    expect(sizes).toEqual([1, 2, 4, 8, 16, 32]);
+    // Mass per tile scales with the tile's edge (2x per ring, not 4x for area), the choice recorded in the README.
+    for (const d of TIERS)
+      for (let k = 0; k < RING_RADII.length - 1; k++) expect(tileMass(Grass.Lawn, k + 1, d.tier) / tileMass(Grass.Lawn, k, d.tier)).toBeCloseTo(2, 9);
   });
 
   it("the lowest tier that can cut each grass", () => {
