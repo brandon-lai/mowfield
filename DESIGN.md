@@ -1,0 +1,178 @@
+---
+version: alpha
+name: Mowfield
+description: A calm multiplayer mowing game. A painterly lawn seen from above, with cream cards and stitched badges floating over it.
+colors:
+  primary: "#34563b"
+  on-primary: "#f9f7ee"
+  page: "#f4f1e7"
+  card: "#f9f7ee"
+  ink: "#233323"
+  ink-muted: "#4e5d4b"
+  border: "#d8d1bd"
+  badge: "#27452d"
+  badge-thread: "#e8e3d3"
+  threat: "#b8492e"
+  gauge: "#e09036"
+  prey: "#4a87b1"
+  lawn-tall: "#6f9436"
+  lawn-mowed: "#b7c86b"
+  lawn-deep: "#3d6b32"
+  dark-page: "#0f160f"
+  dark-card: "#192018"
+  dark-ink: "#ece8d9"
+  dark-ink-muted: "#b4b2a0"
+  dark-primary: "#abca8c"
+typography:
+  display:
+    fontFamily: Londrina Solid
+    fontSize: 32px
+    fontWeight: 900
+    lineHeight: 1.05
+    letterSpacing: 0.01em
+  label:
+    fontFamily: Londrina Solid
+    fontSize: 20px
+    fontWeight: 900
+    lineHeight: 1.05
+  body:
+    fontFamily: Atkinson Hyperlegible
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.5
+  number:
+    fontFamily: Atkinson Hyperlegible
+    fontSize: 14px
+    fontWeight: 700
+    lineHeight: 1.2
+rounded:
+  control: 12px
+  card: 20px
+  pill: 999px
+spacing:
+  xs: 4px
+  sm: 8px
+  md: 12px
+  lg: 16px
+  xl: 24px
+components:
+  card-float:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+    padding: 16px
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    rounded: "{rounded.control}"
+    height: 56px
+  icon-button:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.pill}"
+    size: 44px
+  logo-label:
+    backgroundColor: "{colors.badge}"
+    textColor: "{colors.badge-thread}"
+    rounded: "{rounded.pill}"
+---
+
+# Mowfield design
+
+## What it is
+
+Mowfield is a calm .io game: you mow an endless lawn, grow from a push reel mower to a planet-sized barber, and leave two-tone stripes behind you. The lawn is the product. Everything else floats over it and stays small.
+
+## Surface modes
+
+| Surface | Mode | What that means here |
+| --- | --- | --- |
+| Start screen and play (`/`, `/p/<party>`) | Experience | The lawn fills the screen. The UI is a few cream cards at the edges. Nothing flashes. |
+| Stripe gallery (`/gallery`) | Operate | A plain grid of drawings rendered from their tile grids, with report and share. |
+| Daily boards (`/boards`) | Operate | Tables, tabular numbers, today's date, a refresh time. |
+
+## Scene sentence
+
+Someone on a sofa or at a desk in the evening, phone or laptop, wanting ten quiet minutes that feel like mowing a real lawn on a Sunday morning: soft daylight, warm paper, no neon.
+
+Light is the default because the reference world (a lawn in daylight on a cream page) is a daylight world. The PRD asks for a dark theme too; it's the same lawn at dusk (deeper greens, a darker page), with its own tokens, not an inverted light theme.
+
+## The world
+
+The PRD pins the look, so it wins outright: a painterly top-down lawn floating on a warm cream page, and embroidered patches for everything that's a "thing you own" (mowers, tier badges, evolution cards, the logo label).
+
+The audience's world, for the details: garden-centre seed packets, sports-ground stripe patterns, iron-on embroidered patches, scout badges, allotment labels and hand-painted shed signs. The embroidered patch carries the mechanism best: you collect tiers like badges.
+
+### Knitted vs painterly: how this build reads the PRD
+
+The overview says "an endless knitted field" and Phase 1 says "stitched field rendering", but the visual-direction and lawn sections say the lawn should be "dense, soft, painterly blades … not hard-edged pixel art", and they give the stitched patch look to the mower sprites, tier badges and evolution cards.
+
+**Reading shipped:** the lawn is painterly grass; the stitch and patch look lives in the mowers, badges, evolution cards and logo label. "Knitted field" is read as the way the stripes knit the lawn together, not as a yarn texture. Reasons:
+
+1. The lawn sections are specific and repeated; the "knitted" word appears once, in the overview.
+2. A yarn-textured lawn fights the stripes. Stripes only read when the mown tone is a soft, low-contrast shift of the same blades. A knit texture would add a third pattern at the same scale.
+3. The patch look is strongest where it's small and countable (a badge, a sprite), which is where the PRD places it.
+
+Brandon saw this reading at checkpoint A and approved the direction.
+
+## Colour
+
+Posture: **full palette, held to two families.** The lawn carries the greens; the page and cards carry a warm cream neutral; the accents (tomato for threat, sky for prey, marigold for the gauge) appear only where they mean something.
+
+- Neutrals are tinted warm (cream ramp, hue 85 to 97). There's no pure white or black surface.
+- The page is `#F4F1E7`, a hair warmer than the PRD's `#F3F1E8` starting point, sampled to sit under the lawn's green without looking grey.
+- The lawn hues were sampled from captures of the visual reference (our own screenshots, never its files), then pulled slightly less yellow. The light key runs as a big diagonal from deep green bottom-left to yellow-green top-right.
+- Stripes are two tones only: the mown tone is lighter and yellower by 8 to 12% L, and its shade comes from mow direction. Measured on the start lawn: tone A luma 153 to 156, tone B 141, uncut 134.
+- Threat outlines use colour **and** an arrow, so they're colourblind-safe.
+
+Primitives live in `apps/web/src/index.css` as OKLCH (`--cream-*`, `--moss-*`, `--night-*`), and semantics are shadcn's role names. Dark tokens are on `[data-theme="dark"]`.
+
+## Type
+
+- **Londrina Solid** (OFL): condensed, bold and hand-drawn, for labels like "PUSH REEL MOWER", the logo and the leaderboard title. Always uppercase, weight 900.
+- **Atkinson Hyperlegible** (OFL): a plain, very legible sans for numbers, names and body text, with tabular figures in the leaderboard.
+
+## Shape and depth
+
+- Cards: 20 px radius, with a thin warm ring (`--card-ring`) over a transparent border and a soft, low shadow (`--card-shadow`). They float; they're never used as layout.
+- Controls: 12 px inside cards (card padding 8 + 12 = 20, concentric). Icon buttons are 44 px circles.
+- Patches (mowers, badges, logo) have a thick dark merrow border, a raised rim, a running-stitch line and a soft drop shadow.
+
+## Motion
+
+- Ease-out family only (`--ease-out`); UI motion is 150 to 300 ms.
+- The one authored moment is the **evolution**: a 1.2 s puff and chime with a patch card, no pause.
+- Camera zoom eases with mass. Clouds drift slowly. Under reduced motion, cloud shadows hold still, the camera snaps gently, puffs become fades, and the Re-Seed pull-back becomes a cross-fade.
+- Nothing pulses, shakes or flashes. Being mowed is a soft "fwump" and a fade, not a red flash.
+
+## Signature
+
+**The stripes.** Long straight passes leave lighter, yellower bands whose shade depends on direction, so going back and forth makes the classic two-tone lawn, and old stripes fade as the grass regrows.
+
+## The lawn shader (method)
+
+One full-screen WebGL2 fragment shader over a toroidal tile-state texture (`apps/web/src/game/lawn-shader.ts`), written for Mowfield:
+
+- dense, upright, layered blades from hashed segments in cells about 3 px across, in three layers;
+- the mown tone is the same blades laid one way, lighter and yellower, with shade set by mow direction;
+- regrowth is computed per pixel from the stored mow time (stubble, short, tall), so old stripes fade without ticking anything;
+- the class palette (clover, tall grass and so on) is sampled at a position warped by fBm noise, so patches have organic edges, not tile blocks;
+- cloud shadows are value-noise fBm drifting slowly;
+- the bounded start lawn and Stripes canvas have a fuzzy, ragged edge drawn with short upright fur.
+
+No code was taken from anywhere; the methods are listed in CREDITS.md.
+
+## Icons
+
+Chunky, hand-drawn SVG icons with dark outlines and flat warm fills (sound, theme and menu), drawn for Mowfield in `components/game/HandIcons.tsx`. Mower art (all 20 tiers) is drawn in code in `apps/web/src/game/art/mowers.ts`.
+
+## Craft-floor conventions and waivers
+
+- Every colour after the token block is a token.
+- Mower art and the shader use literal colours because they're art, not UI. They're listed in the art files, not in components.
+- sloplint gate 20 ("no Hallmark stamp") is hallmark bookkeeping, a known false positive.
+- sloplint gate 62 on `[data-starting-style]`/`[data-ending-style]` is a Base UI false positive; those attributes only exist while animating.
+
+## Measured
+
+Contrast and design-pass results are recorded in the README under "Verification".

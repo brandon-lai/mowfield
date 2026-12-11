@@ -81,6 +81,89 @@ export class Sound {
       d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2;
     }
     this.applyVolumes();
+    this.startMusic();
+  }
+
+  /**
+   * The music: a slow generative garden tune, made here. A low two-voice pad
+   * holds D and A, and soft plucked notes from a D-major pentatonic fall every
+   * few seconds through a feedback delay. No loop and no samples, so it never
+   * repeats in a way you notice and never ends.
+   */
+  private startMusic() {
+    const ctx = this.ctx!;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 1800;
+    const delay = ctx.createDelay(2);
+    delay.delayTime.value = 0.62;
+    const fb = ctx.createGain();
+    fb.gain.value = 0.38;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.35;
+    lp.connect(this.music);
+    lp.connect(delay);
+    delay.connect(fb).connect(delay);
+    delay.connect(wet).connect(this.music);
+    const pad = ctx.createGain();
+    pad.gain.value = 0.035;
+    const padLp = ctx.createBiquadFilter();
+    padLp.type = "lowpass";
+    padLp.frequency.value = 520;
+    pad.connect(padLp).connect(this.music);
+    for (const [f, d] of [
+      [146.83, -4],
+      [146.83, 5],
+      [220, 3],
+    ]) {
+      const o = ctx.createOscillator();
+      o.type = "triangle";
+      o.frequency.value = f;
+      o.detune.value = d;
+      o.connect(pad);
+      o.start();
+    }
+    const swell = ctx.createOscillator();
+    swell.frequency.value = 0.05;
+    const swellG = ctx.createGain();
+    swellG.gain.value = 0.015;
+    swell.connect(swellG).connect(pad.gain);
+    swell.start();
+    const scale = [293.66, 369.99, 440, 493.88, 587.33, 659.25, 739.99];
+    let last = 2;
+    const pluck = (at: number, f: number, v: number) => {
+      const o = ctx.createOscillator();
+      o.type = "sine";
+      o.frequency.value = f;
+      const o2 = ctx.createOscillator();
+      o2.type = "triangle";
+      o2.frequency.value = f * 2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(v, at + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 2.6);
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.18;
+      o.connect(g);
+      o2.connect(g2).connect(g);
+      g.connect(lp);
+      o.start(at);
+      o2.start(at);
+      o.stop(at + 2.7);
+      o2.stop(at + 2.7);
+    };
+    const step = () => {
+      if (!this.ctx) return;
+      if (!this.muted && this.musicVol > 0 && ctx.state === "running") {
+        // A gentle random walk over the scale reads as a melody, not noise.
+        last = Math.max(0, Math.min(scale.length - 1, last + [-2, -1, -1, 1, 1, 2][(Math.random() * 6) | 0]));
+        const at = ctx.currentTime + 0.05;
+        pluck(at, scale[last], 0.07);
+        if (Math.random() < 0.3) pluck(at + 0.31, scale[Math.max(0, last - 2)], 0.045);
+      }
+      setTimeout(step, 1800 + Math.random() * 2600);
+    };
+    setTimeout(step, 1200);
   }
 
   applyVolumes() {

@@ -146,7 +146,7 @@ export function Hud({
         <section aria-label="Your mower" className="card-float pointer-events-auto flex min-w-0 flex-1 items-center gap-3 p-2.5 pr-3 sm:max-w-[30rem] sm:flex-none sm:p-3">
           <img src={badgeUrl(hud.tier, 56)} width={56} height={56} alt="" className="hidden shrink-0 sm:block" />
           <div className="grid min-w-0 flex-1 gap-1">
-            <p className="label-display truncate text-xl sm:text-2xl">{t.name}</p>
+            <p className="label-display line-clamp-2 text-balance text-xl leading-[1.05] sm:text-2xl">{t.name}</p>
             <p className="flex items-baseline gap-2 truncate text-sm text-muted-foreground">
               <span className="hidden truncate sm:inline">{hud.name}</span>
               <span className="text-foreground font-bold tabular-nums">{fmt(hud.mass)}</span>

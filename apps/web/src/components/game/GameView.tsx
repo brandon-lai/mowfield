@@ -140,7 +140,7 @@ export function GameView() {
       <TopBar phase={phase} onLeave={leave} />
 
       {phase === "start" ? (
-        <StartPanel onMow={mow} disabled={!gl} />
+        gl && <StartPanel onMow={mow} />
       ) : (
         hud && hud.phase === "play" && (
           <Hud
