@@ -49,6 +49,19 @@ describe("growth", () => {
     expect(speedBL(T.START_MASS, 1)).toBeGreaterThan(speedBL(TIERS[19].unlock, 20) * 4);
   });
 
+  it("Tier 1's head start never outruns a later tier: each tier starts faster over the ground and mows more per second", () => {
+    let prevSpeed = 0;
+    let prevRate = 0;
+    for (let t = 1; t <= 19; t++) {
+      const lo = t === 1 ? T.START_MASS : TIERS[t - 1].unlock;
+      const v = maxSpeed(lo, t) * (t === 3 ? T.GAS_PUSH_SPEED : 1);
+      expect(v).toBeGreaterThan(prevSpeed);
+      expect(deckWidth(t) * v).toBeGreaterThan(prevRate * 1.3);
+      prevSpeed = v;
+      prevRate = deckWidth(t) * v;
+    }
+  });
+
   it("measured: a Tier 1 mower covers more body lengths per second than a Tier 4", () => {
     const f = field("zen");
     const a = put(f, 1, 0, 0);

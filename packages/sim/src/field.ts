@@ -157,10 +157,13 @@ export function tierProgress(mass: number, tier: number) {
   return Math.max(0, Math.min(1, (mass - a) / (b - a)));
 }
 
-/** Body lengths per second: falls with mass, plus a bump right after each evolution. */
+/** Body lengths per second: falls with mass, plus a bump right after each evolution and a head start at Tier 1. */
 export function speedBL(mass: number, tier: number) {
   const base = T.SPEED_BL0 * Math.pow(Math.max(mass, T.START_MASS) / T.START_MASS, -T.SPEED_ALPHA);
-  return base * (1 + T.EVO_BUMP * (1 - tierProgress(mass, tier)));
+  const p = tierProgress(mass, tier);
+  // Tier 1's head start is gone by the Tier 2 threshold, so evolving is still a speed bump.
+  const t1 = tier === 1 ? 1 + (T.T1_SPEED - 1) * (1 - p * p) : 1;
+  return base * (1 + T.EVO_BUMP * (1 - p)) * t1;
 }
 
 export function maxSpeed(mass: number, tier: number) {

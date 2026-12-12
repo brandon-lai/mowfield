@@ -23,9 +23,15 @@ export const T = {
   /** Body width (world units) = BODY_K * sqrt(mass). PRD: size grows with sqrt(mass). */
   BODY_K: 0.2,
 
-  /** Speed in body lengths per second = SPEED_BL0 * (mass/START_MASS)^-SPEED_ALPHA * evolution bump. */
+  /** Speed in body lengths per second = SPEED_BL0 * (mass/START_MASS)^-SPEED_ALPHA * evolution bump (* Tier 1 head start). */
   SPEED_BL0: 1.75,
   SPEED_ALPHA: 0.12,
+  /**
+   * Tier 1 head start: speed x this at spawn, fading with the square of Tier 1
+   * progress to x1 at the Tier 2 threshold (so the evolution bump into Tier 2
+   * is unchanged). Brandon: the first minute felt too slow. Was 1 (none).
+   */
+  T1_SPEED: 1.3,
   /** Fraction of speed added right after an evolution, fading out across the tier. */
   EVO_BUMP: 0.12,
   /** Speed multiplier inside grass the tier can't cut yet (PRD: "slow down to a crawl"). */

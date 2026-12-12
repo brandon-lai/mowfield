@@ -9,8 +9,9 @@ function mowLanes() {
   const f = new Field({ seed: 7, mode: "stripes", bounds: { w, h } });
   const m = put(f, 1, -30, -10, 0);
   m.input.throttle = 1;
-  // Down the lawn and back: two passes in opposite directions.
-  run(f, 12);
+  // Down the lawn and back: two passes in opposite directions. The first pass
+  // is 22 tiles long whatever Tier 1's speed, so the turn lands on the same tiles.
+  while (m.x < -8) run(f, 1 / T.TICK_HZ);
   m.input.angle = Math.PI / 2;
   run(f, 1.2);
   m.input.angle = Math.PI;
